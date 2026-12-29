@@ -126,3 +126,26 @@ jobs:
             exit 1
           fi
           echo 'mac-app-store provides a token. Its validity is not checked.'
+
+  desktop-release:
+    name: Mac download signing token present
+    needs: no-fallback
+    if: >-
+      vars.MAC_DOWNLOAD_SIGNING_ENABLED == 'true' &&
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    environment: desktop-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the desktop-release token
+        shell: bash
+        env:
+          TOKEN_PRESENT: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          if [[ $TOKEN_PRESENT != true ]]; then
+            echo '::error::The desktop-release environment does not provide OP_SERVICE_ACCOUNT_TOKEN. See docs/store/signing-readiness.md.'
+            exit 1
+          fi
+          echo 'desktop-release provides a token. Its validity is not checked.'

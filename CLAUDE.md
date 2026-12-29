@@ -12,6 +12,9 @@ OpenBudget is a cross-platform envelope budgeting, bookkeeping, and tax-preparat
 | `crates/openbudget-db/`    | Rust (`leptoskit_db`)      | Native OpenBudget schema + `auth`, `idp`, `mcp` packs & `insert_many_fast`                                                                        |
 | `crates/openbudget-core/`  | Pure Rust                  | Integer minor-unit engines: budgeting fold, spending cuts, notices/fines, ledger, invoicing, tax (GB/US/DE/NG), planning, CSV/YNAB/Xero migration |
 | `crates/openbudget-api/`   | Rust + WASM                | First-party API client speaking LKW v1 (`leptoskit_wire` + LZ4) and JSON                                                                          |
+| `crates/mail/`             | Pure Rust                  | Every email OpenBudget sends, laid out with `leptoskit_email`; no database, so it tests in seconds                                                |
+| `crates/cli/`              | Rust CLI                   | `openbudget`: OAuth sign-in, connecting AI apps, and reads and adds through `/mcp`                                                                |
+| `crates/terminal-setup/`   | Pure Rust                  | The line that puts the desktop app's `openbudget` command on a person's path                                                                      |
 | `crates/openbudget-bench/` | Rust CLI                   | Before/After performance, wire-size, and bundle-size benchmarks + CI emoji regression gate                                                        |
 | `openbudget_kit_backend/`  | Rust / Axum                | Native API router, in-process MCP server, reader, mail, Private AI                                                                                |
 | `openbudget_kit_app/`      | Rust / LeptosKit           | Cross-platform UI (web SSR/hydrate + native guest)                                                                                                |
@@ -26,7 +29,7 @@ OpenBudget is a cross-platform envelope budgeting, bookkeeping, and tax-preparat
 # Run all portable & backend tests (zero Docker needed — uses in-memory SQLite!)
 cargo test --locked -p openbudget-money -p openbudget_messages -p openbudget-api \
   -p openbudget-core -p openbudget-db -p openbudget_kit_shared -p openbudget_kit_app \
-  -p openbudget-agent-views -p openbudget-site
+  -p openbudget-agent-views -p openbudget-site -p openbudget-mail
 cargo test --locked -p openbudget_kit -p openbudget_kit_backend -p openbudget-reader-client \
   -p openbudget-reader-types -p openbudget-intake
 
@@ -40,6 +43,9 @@ cargo check --locked -p openbudget_kit_app -p openbudget-reader-client \
 cargo run --release -p openbudget-bench -- \
   --before benchmarks/before-serverpod.json \
   --compare benchmarks/baseline.json
+
+# See every email, light and dark, with invented data, on one page
+cargo run --locked -p openbudget-mail --example gallery
 
 # Generate the public site in target/site/
 cargo run --locked -p openbudget-site

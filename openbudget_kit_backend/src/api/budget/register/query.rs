@@ -1,6 +1,7 @@
 use super::*;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use openbudget_db::BankEntry;
 
 fn cursor(s: &str) -> Result<(Day, Tid)> {
 	let bad = || invalid("Invalid transaction cursor");
@@ -30,6 +31,8 @@ struct Relations {
 	peers: HashMap<Tid, Transaction>,
 	accounts: HashMap<Id<Account>, Account>,
 	payees: HashMap<(Book, Id<Payee>), String>,
+	/// What a linked bank said of a row beyond the row itself.
+	bank: HashMap<Tid, BankEntry>,
 }
 
 impl Register {
@@ -45,7 +48,7 @@ impl Register {
 			&self.tx
 		};
 		let books = self.books.keys().copied().collect::<Vec<_>>();
-		let (lines, transfers, accounts, payees) = tokio::try_join!(
+		let (lines, transfers, accounts, payees, bank) = tokio::try_join!(
 			async {
 				Ok::<_, ApiError>(
 					TransactionLine::query()
@@ -74,10 +77,26 @@ impl Register {
 					.all(relation())
 					.await?)
 			},
+			async {
+				Ok(BankEntry::query()
+					.filter(|b| {
+						b.transaction_id.in_list(ids.to_vec())
+							& (b.category.is_not_null() | b.original_amount_minor.is_not_null())
+					})
+					.all(relation())
+					.await?)
+			},
 		)?;
 		let mut out = Relations {
 			accounts: accounts.into_iter().map(|a| (a.id, a)).collect(),
-			payees: payees.into_iter().map(|p| ((p.entity_id, p.id), p.name)).collect(),
+			payees: payees
+				.into_iter()
+				.map(|p| ((p.entity_id, p.id), p.name))
+				.collect(),
+			bank: bank
+				.into_iter()
+				.filter_map(|b| Some((b.transaction_id?, b)))
+				.collect(),
 			..Relations::default()
 		};
 		for l in lines {
@@ -127,7 +146,7 @@ impl Register {
 		}
 		Ok(out)
 	}
-	pub(super) async fn views(&self, rows: &[Transaction]) -> Result<Vec<Value>> {
+	pub(in crate::api) async fn views(&self, rows: &[Transaction]) -> Result<Vec<Value>> {
 		if rows.is_empty() {
 			return Ok(vec![]);
 		}
@@ -136,7 +155,14 @@ impl Register {
 		Self::shown(rows, self.relations(&ids, payees).await?)
 	}
 	fn shown(rows: &[Transaction], relations: Relations) -> Result<Vec<Value>> {
-		let Relations { mut lines, peer_ids, peers, accounts, payees } = relations;
+		let Relations {
+			mut lines,
+			peer_ids,
+			peers,
+			accounts,
+			payees,
+			mut bank,
+		} = relations;
 		rows.iter()
 			.map(|t| {
 				let a = accounts
@@ -160,14 +186,27 @@ impl Register {
 				});
 				let header = full_header(t);
 				let name = t.payee_id.and_then(|p| payees.get(&(t.entity_id, p)));
-				Ok(json!({
+				let mut view = json!({
 				"transaction": header,
 				"lines": lines.remove(&t.id).unwrap_or_default(),
 				"accountCurrencyCode": a.currency_code,
 				"accountName": a.name,
 				"payeeName": name,
 				"transferPeer": peer
-				}))
+				});
+				// Most rows have none, so it is left out rather than null.
+				if let Some(said) = bank.remove(&t.id) {
+					if let Some(category) = said.category {
+						view["bankCategory"] = json!(category);
+					}
+					if let Some((amount, currency)) =
+						said.original_amount_minor.zip(said.original_currency_code)
+					{
+						view["originalAmountMinor"] = json!(amount);
+						view["originalCurrencyCode"] = json!(currency);
+					}
+				}
+				Ok(view)
 			})
 			.collect()
 	}
@@ -284,9 +323,10 @@ impl Register {
 		}
 		if v["uncategorizedOnly"] == true {
 			// An on-budget outflow with an uncoded line, unless it moves money
-			// to another on-budget account of the same budget.
+			// to another on-budget account of the same budget, or is history,
+			// which the plan does not wait for.
 			q.and(
-				"a.on_budget AND EXISTS (SELECT 1 FROM transaction_line l \
+				"a.on_budget AND t.kind<>'history' AND EXISTS (SELECT 1 FROM transaction_line l \
 				 WHERE l.transaction_id=t.id AND l.envelope_id IS NULL AND l.amount_minor<0) \
 				 AND NOT EXISTS (SELECT 1 FROM transfer tf JOIN \"transaction\" peer ON peer.id=\
 				 CASE WHEN tf.from_transaction_id=t.id THEN tf.to_transaction_id \

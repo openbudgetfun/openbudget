@@ -28,6 +28,8 @@ RACE_TESTS = (
     "api::budget::household::tests::postgres::",
     "api::guide::tests::postgres::",
     "plaid::tests::postgres::",
+    "api::bank_feed::tests::postgres::",
+    "monzo::tests::postgres::",
     "api::budget::reports::tests::postgres::",
     "api::budget::household::tests::changes::postgres::",
     "private_ai::tests::postgres::",
@@ -78,8 +80,14 @@ def fixture_db(folder, *, conflict=False, keep_for_cold_copy=False):
 SPEC = json.loads((HERE / "legacy_columns.json").read_text())
 CHECK = (HERE / "validate.sql").read_text()
 # Native columns with no source field: what tax_countries() works out from a
-# restored tax profile.
-ADDED = {("entity", "tax_country_known"): "bool", ("tax_profile", "country_code"): "text"}
+# restored tax profile, and the AI app that made a suggestion, which nobody
+# recorded back then and so stays empty.
+ADDED = {
+    ("entity", "tax_country_known"): "bool",
+    ("tax_profile", "country_code"): "text",
+    ("agent_proposal", "connection_id"): "text",
+    ("agent_proposal", "app_name"): "text",
+}
 BIND = {"ownerId", "userId", "postedBy", "setBy", "actorId", "invitedById"}
 ID = sql.Identifier
 Q = sql.SQL
@@ -123,7 +131,9 @@ def inventory(db, socket_dir, name, *, loaded=False, before_start=None):
                          "agent_connection_budget", "agent_connect_handoff",
                          "widget", "widget_revision", "widget_edit", "dashboard",
                          "gallery_listing", "gallery_report", "gallery_block",
-                         "email_code", "email_code_guess", "apple_notice", "tax_country"})
+                         "email_code", "email_code_guess", "apple_notice",
+                         "tax_country", "bank_feed", "bank_entry",
+                         "monzo_connection"})
     snapshot = Path(socket_dir) / f"{name}.json"
     schema = json.loads(snapshot.read_text())
     expected = {(t["name"].get("namespace", "public"), t["name"]["name"]) for t in schema["tables"]}

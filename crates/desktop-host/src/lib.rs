@@ -9,6 +9,9 @@
 //!   from the link Windows starts the app with, and [`protocol`] registers
 //!   the `openbudget:` scheme for the signed-in user.
 //!
+//! Both the Windows and Linux runners also install [`terminal::Terminal`],
+//! which says where the `openbudget` command that came with the app is.
+//!
 //! `web-browser` declares itself unavailable on every desktop upstream; the
 //! app falls back to the system browser through `linking`, as on macOS and
 //! Linux.
@@ -21,3 +24,4 @@ pub mod links;
 ))]
 pub mod picker;
 pub mod protocol;
+pub mod terminal;

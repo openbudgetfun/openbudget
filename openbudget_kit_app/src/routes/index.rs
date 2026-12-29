@@ -124,6 +124,16 @@ fn marked_title(lead: &str, marked: &str, class: &str) -> Element {
 /// in the window. The breakpoint resolves against the viewport width on every
 /// host, so the same tree adapts in a browser, a popup, and a native window.
 pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>) -> Element {
+	entry_page_in(crate::theme::GRAPE, intro, main, actions)
+}
+
+/// As [`entry_page`], with the form's card in `hue`.
+pub(crate) fn entry_page_in(
+	hue: crate::theme::Hue,
+	intro: Element,
+	main: Element,
+	actions: Option<Element>,
+) -> Element {
 	let main_place = if actions.is_some() {
 		"md:col-start-2 md:row-start-1 md:row-span-2 md:self-center"
 	} else {
@@ -166,7 +176,7 @@ pub(crate) fn entry_page(intro: Element, main: Element, actions: Option<Element>
 								main
 							} else {
 								crate::components::sketch::long_sticker(
-									crate::theme::GRAPE,
+									hue,
 									81,
 									main.class("px-5 py-8 md:px-8 md:py-12"),
 								)

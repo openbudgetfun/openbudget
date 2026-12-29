@@ -18,6 +18,7 @@ Multi-currency zero-based envelope budgeting, monthly spending cuts, business bo
 - **Tax preparation.** Rule engines for the UK, US (OBBBA 2025/2026), Germany (§32a EStG), Nigeria (NTA 2025), and universal fallback — with explicit disclaimers and sources.
 - **Widgets you describe.** Say what you want to see or do and an AI writes it: charts, lists, sliders, forms and buttons, filled with your own figures. Keep them on dashboards, change them in words, and share them in a gallery. Every change a button asks for waits for your yes ([docs/widgets.md](docs/widgets.md)).
 - **Native MCP server (`/mcp`).** Connect Claude, ChatGPT, Gemini, Grok, Claude Code, or Codex via OAuth 2.1 (`leptoskit_idp`) or `obk_` personal access tokens ([docs/agent-mcp.md](docs/agent-mcp.md)).
+- **Command line (`openbudget`).** Sign in, connect the AI app you already use with one command, and read or add to your budget from a terminal ([docs/cli.md](docs/cli.md)).
 
 > Tax reports, spending-cut reviews, and the Money guide provide factual guidance, not regulated financial, investment, or tax advice.
 
@@ -56,6 +57,22 @@ reader key through the environment for document processing. Set
 wins. Without either, the web app calls the origin that served it, while the
 server, native and browser extension builds use
 `https://openbudget-ifiok.leptoskit.dev/`.
+
+GitHub can build the web app of a pushed branch instead, for a computer with
+x86-64 Ubuntu 24.04 or newer. The branch needs `.github/workflows/web-build.yml`:
+
+```sh
+gh workflow run web-build.yml --ref "$(git branch --show-current)"
+gh run watch --exit-status "$(gh run list --workflow web-build.yml --commit "$(git rev-parse HEAD)" --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run download --name "web-$(git rev-parse --short=8 HEAD)" --dir "../web-$(git rev-parse --short=8 HEAD)"
+
+# Run it from its folder. The database is made here on the first start.
+cd "../web-$(git rev-parse --short=8 HEAD)"
+opencodeZenApiKey=placeholder DATABASE_URL=sqlite://app.db LEPTOSKIT_SITE_ADDR=127.0.0.1:3000 ./openbudget_kit
+```
+
+The build is kept for three days. Anyone can download it, so it never holds
+settings or secrets.
 
 ### Google and Apple sign-in
 
@@ -103,7 +120,7 @@ Test the portable app separately so the server's web features stay off during na
 ```sh
 cargo test --locked -p openbudget-money -p openbudget_messages -p openbudget-api \
   -p openbudget-core -p openbudget-db -p openbudget_kit_shared -p openbudget_kit_app \
-  -p openbudget-agent-views -p openbudget-site
+  -p openbudget-agent-views -p openbudget-site -p openbudget-mail
 cargo test --locked -p openbudget_kit -p openbudget_kit_backend \
   -p openbudget-reader-client -p openbudget-reader-types -p openbudget-intake
 python3 scripts/generate-integrations.py --check

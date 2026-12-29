@@ -33,7 +33,7 @@ fn stored() -> Value {
 
 async fn install(source: Option<&'static str>) {
 	TEST_NOTES.set(Some(("2.4.0", source)));
-	assert!(save(&json!({"seen":"2.3.0"})).await);
+	assert!(save(&json!({"seen":"0.1.0"})).await);
 	restore().await;
 }
 
@@ -132,6 +132,8 @@ async fn first_launch_records_version_without_prompt() {
 			TEST_NOTES.set(Some(("2.4.0", Some(SOURCE))));
 			restore().await;
 			assert_eq!(stored()["seen"], "2.4.0");
+			restore().await;
+			assert!(!get().prompt);
 			let (_api, t) = settings().await;
 			absent(&t, &Finder::test_id("release-notes"));
 		})
@@ -143,17 +145,37 @@ async fn update_shows_every_section_once_got_it_records_version_and_settings_reo
 	LocalSet::new()
 		.run_until(async {
 			install(Some(SOURCE)).await;
-			assert_eq!(stored()["seen"], "2.3.0");
+			assert_eq!(stored()["seen"], "0.1.0");
 			let (mut api, mut t) = settings().await;
+			// `find` takes exactly one match, so each section appears once.
 			for text in [
-				"App version 2.4.0",
+				"What's new in 2.4.0",
 				"New",
 				"See what changed after each update",
-				"Every update.",
 				"Improved",
 				"Envelope notes read better",
 			] {
 				t.find(&Finder::text(text)).unwrap();
+			}
+			// A bold opening stays in its sentence, as one paragraph.
+			let item = t
+				.find(&Finder::text(
+					"Every update. Read what changed without leaving the app.",
+				))
+				.unwrap();
+			let opening = &item.props.spans.as_deref().unwrap()[0];
+			assert_eq!(opening.text, "Every update.");
+			assert_eq!(
+				opening.font_weight,
+				Some(leptoskit::native::FontWeight::Bold)
+			);
+			// The file's title is a link and its summary is for the release page.
+			for text in [
+				"Grouped release for `openbudget`.",
+				"A small release with two things worth opening.",
+				"[2.4.0](https://github.com/openbudgetfun/openbudget/releases/tag/v2.4.0) (2026-11-05)",
+			] {
+				absent(&t, &Finder::text(text));
 			}
 			press(&mut t, &button("Got it")).await;
 			t.pump();
@@ -165,17 +187,21 @@ async fn update_shows_every_section_once_got_it_records_version_and_settings_reo
 			absent(&t, &Finder::test_id("release-notes"));
 			press(&mut t, &button("What's new")).await;
 			wait_for(&mut t, "See what changed after each update").await;
+			t.find(&Finder::text("What's new in 2.4.0")).unwrap();
+			press(&mut t, &button("Close release notes")).await;
+			t.pump();
+			absent(&t, &Finder::test_id("release-notes"));
 		})
 		.await;
 }
 
-async fn unavailable(source: Option<&'static str>, message: &str) {
+async fn unavailable(source: Option<&'static str>) {
 	install(source).await;
 	assert_eq!(stored()["seen"], "2.4.0");
 	let (_api, mut t) = settings().await;
 	absent(&t, &Finder::test_id("release-notes"));
 	press(&mut t, &button("What's new")).await;
-	wait_for(&mut t, message).await;
+	wait_for(&mut t, "Nothing new to read").await;
 	press(&mut t, &button("Got it")).await;
 	t.pump();
 	absent(&t, &Finder::test_id("release-notes"));
@@ -184,16 +210,13 @@ async fn unavailable(source: Option<&'static str>, message: &str) {
 #[tokio::test]
 async fn missing_notes_skip_prompt_and_show_empty_state() {
 	LocalSet::new()
-		.run_until(unavailable(None, "Nothing new to read"))
+		.run_until(unavailable(None))
 		.await;
 }
 #[tokio::test]
-async fn malformed_notes_skip_prompt_and_show_problem() {
+async fn malformed_notes_skip_prompt_and_show_empty_state() {
 	LocalSet::new()
-		.run_until(unavailable(
-			Some("{not json"),
-			"We couldn't read these notes",
-		))
+		.run_until(unavailable(Some("{not json")))
 		.await;
 }
 #[tokio::test]
@@ -206,14 +229,28 @@ async fn settings_displays_installed_version() {
 		})
 		.await;
 }
+/// The version monochange bumps: the root package's.
+fn root_version() -> String {
+	let manifest: toml::Table = include_str!("../../../../Cargo.toml").parse().unwrap();
+	manifest["package"]["version"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn settings_shows_the_root_version() {
+	LocalSet::new()
+		.run_until(async {
+			let (_api, t) = settings().await;
+			t.find(&Finder::text(format!("App version {}", root_version())))
+				.unwrap();
+		})
+		.await;
+}
+
 #[test]
 fn current_notes_load_from_version() {
 	TEST_NOTES.set(Some(("2.4.0", Some(SOURCE))));
-	let notes::Notes::Available(data) = notes::current() else {
-		panic!()
-	};
 	assert_eq!(release(), "2.4.0");
-	assert_eq!(data["sections"].as_array().unwrap().len(), 2);
+	assert_eq!(notes::current().unwrap().as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]

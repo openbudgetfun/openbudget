@@ -1,0 +1,314 @@
+name: downloads
+run-name: downloads ${{ inputs.tag || github.event.workflow_run.head_sha || github.head_ref }}
+
+# Attaches the `openbudget` command and the desktop app to a release that is
+# already published, together and once every file has been built and installed.
+# It never creates a release, a tag or a replacement for an existing file.
+#
+# A pull request that changes the apps or how the files are made builds and checks the same
+# set. It reads no secret and attaches nothing.
+#
+# With the repository variable MAC_DOWNLOAD_SIGNING_ENABLED set to `true`, the
+# Mac files are signed and notarized first, and a release without that fails.
+# See docs/store/desktop-signing.md.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/cli-build.yml
+      - .github/workflows/desktop.yml
+      - .github/workflows/downloads.yml
+      - crates/desktop-host/**
+      - crates/terminal-setup/**
+      - leptoskit.toml
+      - linux/**
+      - macos/**
+      - scripts/attach-downloads.sh
+      - scripts/checksums.sh
+      - scripts/pack-command.sh
+      - tools/desktop/**
+      - windows/**
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release to add the files to, such as v1.3.0
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: downloads-${{ inputs.tag || github.event.workflow_run.head_sha || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  preflight:
+    name: Verify the published release
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.path == '.github/workflows/release.yml' &&
+        github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_repository.full_name == 'openbudgetfun/openbudget') ||
+       github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      release: ${{ steps.gate.outputs.is_release_commit }}
+      sha: ${{ steps.gate.outputs.sha }}
+      version: ${{ steps.gate.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Authenticate the merged release and published tag
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: bash scripts/release-gate.sh downloads
+
+  command:
+    name: Command
+    needs: preflight
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.preflight.outputs.release == 'true') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cli-build.yml
+    with:
+      # The Mac app's build makes this one.
+      except: aarch64-apple-darwin
+      sha: ${{ needs.preflight.outputs.sha }}
+      version: ${{ needs.preflight.outputs.version }}
+
+  app:
+    name: App
+    needs: preflight
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || needs.preflight.outputs.release == 'true') }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop.yml
+    with:
+      sha: ${{ needs.preflight.outputs.sha }}
+      version: ${{ needs.preflight.outputs.version }}
+
+  # Runs no build code: it takes the built files, signs them and passes them on.
+  sign-mac:
+    name: Sign and notarize the Mac files
+    needs: [preflight, command, app]
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      vars.MAC_DOWNLOAD_SIGNING_ENABLED == 'true' && needs.preflight.outputs.release == 'true'
+    # It never starts the app, so it leaves the scarcer Apple silicon Macs alone.
+    runs-on: macos-26-intel
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    environment:
+      name: desktop-release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            scripts
+            tools/desktop
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openbudget-*-apple-darwin
+          path: unsigned
+          merge-multiple: true
+
+      - name: Install the pinned signing tools
+        run: bash tools/desktop/install-signing-tools.sh
+
+      # One read of all five values. A failed read ends the job; never retry it.
+      - name: Sign, notarize and staple
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [[ -z $OP_SERVICE_ACCOUNT_TOKEN ]]; then
+            echo "::error::The desktop-release environment must provide OP_SERVICE_ACCOUNT_TOKEN."
+            exit 1
+          fi
+          monosecret --file tools/desktop/monosecret.toml \
+            --reason "Sign and notarize the OpenBudget $VERSION Mac downloads" \
+            run --profile desktop_release \
+            --include LEPTOSKIT_MACOS_CERTIFICATE_P12 \
+            --include LEPTOSKIT_MACOS_CERTIFICATE_PASSWORD \
+            --include LEPTOSKIT_MACOS_NOTARY_KEY \
+            --include LEPTOSKIT_MACOS_NOTARY_KEY_ID \
+            --include LEPTOSKIT_MACOS_NOTARY_ISSUER \
+            -- bash tools/desktop/sign-macos.sh release unsigned "$VERSION" signed
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-mac
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # A release would otherwise be the first to try these tools on this Mac.
+  signing-tools:
+    name: Install the signing tools
+    if: github.event_name == 'pull_request'
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: tools/desktop
+          persist-credentials: false
+
+      - run: bash tools/desktop/install-signing-tools.sh
+
+  check-signed-mac:
+    name: Install the signed Mac app
+    needs: [preflight, sign-mac]
+    if: ${{ !cancelled() && needs.sign-mac.result == 'success' }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: tools/desktop
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-mac
+          path: signed
+
+      - name: Install, start and use the app as if a browser downloaded it
+        env:
+          GATEKEEPER: "true"
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: bash tools/desktop/check-install.sh macos signed "openbudget-app-aarch64-apple-darwin-v$VERSION" desktop-check
+
+  files:
+    name: Check the whole set
+    needs: [preflight, command, app, sign-mac, check-signed-mac]
+    # Signing may be skipped only where it is not switched on.
+    if: >-
+      ${{ !cancelled() && needs.command.result == 'success' && needs.app.result == 'success' &&
+      (needs.check-signed-mac.result == 'success' ||
+       (needs.sign-mac.result == 'skipped' &&
+        (github.event_name == 'pull_request' || vars.MAC_DOWNLOAD_SIGNING_ENABLED != 'true'))) }}
+    env:
+      MAC_SIGNED: ${{ needs.sign-mac.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openbudget-*
+          path: dist
+          merge-multiple: true
+
+      - name: Take out the unsigned Mac files
+        if: env.MAC_SIGNED == 'true'
+        run: rm dist/openbudget-*-apple-darwin-*
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.MAC_SIGNED == 'true'
+        with:
+          name: signed-mac
+          path: dist
+
+      - name: Compare with the files a release must have
+        env:
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [[ -z $VERSION ]]; then
+            read -r VERSION _ <<<"$(bash scripts/check-release-version.sh --format values)"
+          fi
+          bash scripts/attach-downloads.sh check dist
+          {
+            echo '| File | Bytes |'
+            echo '| ---- | ----: |'
+            find dist -type f -printf '| %f | %s |\n' | sort
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The jobs below attest and attach exactly what was checked here.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: downloads
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    name: Attest the build
+    needs: [preflight, files]
+    if: ${{ !cancelled() && needs.preflight.outputs.release == 'true' && needs.files.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: downloads
+          path: dist
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/openbudget-*.deb
+            dist/openbudget-*.dmg
+            dist/openbudget-*.exe
+            dist/openbudget-*.tar.gz
+            dist/openbudget-*.zip
+
+  publish:
+    name: Attach the files to the release
+    needs: [preflight, sign-mac, attest]
+    if: ${{ !cancelled() && needs.preflight.outputs.release == 'true' && needs.attest.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: downloads
+          path: dist
+
+      - name: Add the missing files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_SIGNED: ${{ needs.sign-mac.result == 'success' }}
+          EXPECTED_SHA: ${{ needs.preflight.outputs.sha }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: bash scripts/attach-downloads.sh attach dist

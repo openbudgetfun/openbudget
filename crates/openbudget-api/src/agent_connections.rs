@@ -49,6 +49,13 @@ pub struct AgentConnection {
 	pub kind: String,
 	pub name: String,
 	pub access_level: AgentAccessLevel,
+	/// When the person let the app in, or made the token.
+	#[serde(default)]
+	pub created_at: Option<String>,
+	/// When the app last asked for something, to the minute; `None` until its
+	/// first call.
+	#[serde(default)]
+	pub last_used_at: Option<String>,
 	#[serde(default)]
 	pub revoked_at: Option<String>,
 }
@@ -163,6 +170,7 @@ mod tests {
 			"createdAt": "2026-12-04T12:00:00.000Z"
 		}))
 		.unwrap();
+		assert_eq!(connection.last_used_at, None);
 		assert_eq!(connection.revoked_at, None);
 	}
 }

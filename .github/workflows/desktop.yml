@@ -1,0 +1,337 @@
+name: desktop
+
+# Builds each desktop app without signing it and packs it into the files people
+# download. Then it installs those files the way a person would, starts the app
+# and drives it to the sign-in screen: Linux and Windows on a second computer,
+# macOS on the Mac that built it, because GitHub seldom has two free. A window that is blank,
+# or that cannot reach the server, is a failure even when the build is green.
+# Screenshots are kept with the run.
+#
+# It reads no secret. `downloads` calls it for each release and for a pull
+# request that changes the apps or how they are packed, so that such a pull
+# request builds each app once. It also runs once a week.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      sha:
+        description: Authenticated release commit. A release restores nothing from a cache.
+        type: string
+      version:
+        description: Release version the app and the command must report
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Not macos-15: GitHub often has none free, and the iOS release needs
+          # those. LeptosKit's Swift needs Xcode 26, which macos-26 starts on.
+          - {
+              name: macOS arm64,
+              platform: macos,
+              runner: macos-26,
+              target: aarch64-apple-darwin,
+              command: aarch64-apple-darwin,
+              built: .leptoskit/macos/App.app,
+              inside: OpenBudget.app/Contents/Helpers/openbudget,
+            }
+          - {
+              name: Linux x86_64,
+              platform: linux,
+              runner: ubuntu-24.04,
+              target: x86_64-unknown-linux-gnu,
+              command: x86_64-unknown-linux-musl,
+              built: .leptoskit/linux/app,
+              inside: bin/openbudget,
+            }
+          - {
+              name: Linux arm64,
+              platform: linux,
+              runner: ubuntu-24.04-arm,
+              target: aarch64-unknown-linux-gnu,
+              command: aarch64-unknown-linux-musl,
+              built: .leptoskit/linux/app,
+              inside: bin/openbudget,
+            }
+          - {
+              name: Windows x86_64,
+              platform: windows,
+              runner: windows-2025,
+              target: x86_64-pc-windows-msvc,
+              command: x86_64-pc-windows-msvc,
+              built: .leptoskit/windows/app,
+              inside: openbudget.exe,
+            }
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLATFORM: ${{ matrix.platform }}
+      TARGET: ${{ matrix.target }}
+      COMMAND_TARGET: ${{ matrix.command }}
+      BUILT: ${{ matrix.built }}
+      INSIDE: desktop-package/${{ matrix.inside }}
+      CARGO_INCREMENTAL: "0"
+      # Neither Windows program may need the Visual C++ runtime installed.
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+
+      - name: read the version
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          version="$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml | tr -d '\r')"
+          [[ -z $EXPECTED_VERSION || $version == "$EXPECTED_VERSION" ]] || {
+            echo "::error::This commit is $version, not $EXPECTED_VERSION."
+            exit 1
+          }
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+
+      # The app is reused only when every input it is built from is the same,
+      # so a change to the check alone does not wait for a build.
+      - name: look for an app built from the same sources
+        id: built
+        if: ${{ !inputs.sha }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.built }}
+          key: desktop-app-${{ matrix.runner }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'leptoskit.toml', 'assets/**', 'brand/**', 'crates/**', 'openbudget_kit_app/**', format('{0}/**', matrix.platform), 'tools/desktop/install-lk.sh') }}
+
+      - name: install the Linux libraries
+        if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            libgtk-4-dev libasound2-dev pkg-config musl-tools
+
+      - name: install the pinned toolchain
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash tools/desktop/install-lk.sh
+
+      - name: build the app
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          SECONDS=0
+          lk build --release --platform "$PLATFORM"
+          printf 'Built in %d min %d s.\n' $((SECONDS / 60)) $((SECONDS % 60)) | tee -a "$GITHUB_STEP_SUMMARY"
+          git diff --exit-code -- Cargo.lock
+
+      - name: keep the app for the next run
+        if: ${{ !inputs.sha && steps.built.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ matrix.built }}
+          key: ${{ steps.built.outputs.cache-primary-key }}
+
+      - name: look for a command built from the same sources
+        id: command
+        if: ${{ !inputs.sha }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop-command
+          key: desktop-command-${{ matrix.command }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'crates/cli/**', 'crates/money/**') }}
+
+      # As `cli-build` builds the one that is downloaded on its own.
+      - name: build the command
+        if: steps.command.outputs.cache-hit != 'true'
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$COMMAND_TARGET"
+          cargo build --locked --release -p openbudget-cli --bin openbudget --target "$COMMAND_TARGET"
+          mkdir desktop-command
+          cp "target/$COMMAND_TARGET/release/openbudget$([[ $PLATFORM == windows ]] && echo .exe)" desktop-command/openbudget
+
+      - name: keep the command for the next run
+        if: ${{ !inputs.sha && steps.command.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: desktop-command
+          key: ${{ steps.command.outputs.cache-primary-key }}
+
+      - name: put the command inside the app
+        run: |
+          bash tools/desktop/package.sh "$PLATFORM" "$BUILT" desktop-command/openbudget desktop-package
+          reported="$("$INSIDE" --version | tr -d '\r')"
+          echo "The command in the app reports: $reported"
+          [[ $reported == "openbudget $VERSION" ]]
+
+      - name: measure the app
+        run: |
+          {
+            echo '```'
+            du -sh desktop-package
+            find desktop-package -type f -size +100k -exec ls -l {} + | awk '{ print $5, $NF }' | sort -rn
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: paste the line the app shows and use the command by name
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          bash tools/desktop/check-line.sh "$PLATFORM" desktop-package "openbudget $VERSION"
+
+      - name: pack the files people download
+        run: |
+          bash tools/desktop/archive.sh "$PLATFORM" desktop-package "openbudget-app-$TARGET-v$VERSION" dist
+          ls -l dist
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: openbudget-app-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+          # A rerun after a failed check brings its own files.
+          overwrite: true
+
+      # The rest is for the Mac alone. One is hard to get, so this one does what
+      # would otherwise take three. The built files are uploaded first: a check
+      # that fails does not lose them.
+      #
+      # It also makes the download that holds the command alone, which
+      # `downloads` tells `cli-build` to leave out.
+      - name: pack the command on its own
+        if: matrix.platform == 'macos'
+        run: bash scripts/pack-command.sh desktop-command/openbudget "$COMMAND_TARGET" "$VERSION" command-dist
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: matrix.platform == 'macos'
+        with:
+          name: openbudget-${{ matrix.command }}
+          path: command-dist/*
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+      # So that a file missing from the download cannot be found in the build.
+      - name: put the build out of reach
+        if: matrix.platform == 'macos'
+        run: |
+          mkdir "$RUNNER_TEMP/build"
+          mv .leptoskit target desktop-package desktop-command "$RUNNER_TEMP/build"
+          rm -r "$HOME/Applications/Open Budget.app"
+
+      - name: install, start and use the app
+        if: matrix.platform == 'macos'
+        run: bash tools/desktop/check-install.sh macos dist "openbudget-app-$TARGET-v$VERSION" desktop-check
+
+      - name: compare with the known faults
+        if: matrix.platform == 'macos'
+        run: bash tools/desktop/judge.sh macos desktop-check
+
+      # A pull request also signs the files as a release does, with a
+      # certificate made on the spot. It shows that the app still starts under
+      # the hardened runtime. Apple is not asked.
+      - name: refuse a certificate with the wrong password
+        if: matrix.platform == 'macos' && github.event_name == 'pull_request'
+        run: |
+          mkdir unsigned
+          cp dist/* command-dist/* unsigned
+          bash tools/desktop/rehearse-signing.sh refuse unsigned
+
+      - name: sign with a certificate made here
+        if: matrix.platform == 'macos' && github.event_name == 'pull_request'
+        run: bash tools/desktop/rehearse-signing.sh sign unsigned signed
+
+      - name: install, start and use the signed app
+        if: matrix.platform == 'macos' && github.event_name == 'pull_request'
+        run: bash tools/desktop/check-install.sh macos signed "openbudget-app-$TARGET-v$VERSION" desktop-check/signed
+
+      - name: keep the screenshots
+        if: ${{ !cancelled() && matrix.platform == 'macos' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-check-${{ matrix.runner }}
+          path: |
+            desktop-check/**/*.png
+            desktop-check/**/*.txt
+            desktop-check/**/*.log
+          if-no-files-found: warn
+          overwrite: true
+
+  # On a computer that never held the source, so a file missing from the
+  # download cannot be found in the build instead.
+  install:
+    name: Install ${{ matrix.name }}
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {
+              name: Linux x86_64,
+              platform: linux,
+              runner: ubuntu-24.04,
+              target: x86_64-unknown-linux-gnu,
+            }
+          - {
+              name: Linux arm64,
+              platform: linux,
+              runner: ubuntu-24.04-arm,
+              target: aarch64-unknown-linux-gnu,
+            }
+          - {
+              name: Windows x86_64,
+              platform: windows,
+              runner: windows-2025,
+              target: x86_64-pc-windows-msvc,
+            }
+    defaults:
+      run:
+        shell: bash
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          sparse-checkout: tools/desktop
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: openbudget-app-${{ matrix.target }}
+          path: dist
+
+      - name: install, start, use and remove the app
+        run: |
+          sums=(dist/*.sha256)
+          bash tools/desktop/check-install.sh "$PLATFORM" dist "$(basename "${sums[0]}" .sha256)" desktop-check
+
+      - name: compare with the known faults
+        run: bash tools/desktop/judge.sh "$PLATFORM" desktop-check
+
+      - name: keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-check-${{ matrix.runner }}
+          path: |
+            desktop-check/**/*.png
+            desktop-check/**/*.txt
+            desktop-check/**/*.log
+          if-no-files-found: warn

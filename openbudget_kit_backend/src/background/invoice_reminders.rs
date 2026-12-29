@@ -114,19 +114,7 @@ pub(crate) fn email(
 		)
 	};
 	data.validate().ok()?;
-	let (subject, rendered) = template::render(&data);
-	Some(Mail {
-		to: data.to.trim().to_owned(),
-		reply_to: data
-			.reply_to
-			.as_deref()
-			.map(str::trim)
-			.filter(|s| !s.is_empty())
-			.map(str::to_owned),
-		subject,
-		text: rendered.text,
-		html: rendered.html,
-	})
+	Some(Mail::invoice(&data))
 }
 
 async fn remind(

@@ -264,6 +264,85 @@ pub fn sketch_editor(field: Element, seed: i64) -> Element {
 	boxed_field(&ink, editor_input(field), key)
 }
 
+/// `field` written on a ruled line in `line`, as a name is filled in on a
+/// paper form: for a list of short answers, where a box round each would be
+/// a wall of boxes. The full outline is drawn round it on focus. The field
+/// brings the size and ink of its words.
+pub(crate) fn ruled_editor(field: Element, line: leptoskit_skribble::Tone, seed: i64, key: impl Hash) -> Element {
+	let ink = components::input(seed, INPUT_THEME);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, key));
+	View()
+		.class("relative min-w-0")
+		.child(
+			View()
+				.aria_hidden(true)
+				.class("absolute bottom-[7px] left-1 right-1 h-[2px] rounded-[1px]")
+				.class(tone_class("bg", line)),
+		)
+		.child(focus.indicator())
+		.child(
+			focus.control(
+				field
+					.class("min-h-11 w-full border-0 px-1 py-2")
+					.class(tone_class("bg", TRANSPARENT))
+					.class(BODY),
+			),
+		)
+}
+
+/// `field` on a small paper tag outlined in `edge`, with `symbol` before
+/// the figure and `end` after it: an amount beside the thing it is for.
+///
+/// `result`, what a sum in the field comes to, sits under the figure inside
+/// the tag. The figure moves up for it, so the tag keeps its size and the
+/// row it is in holds still.
+pub(crate) fn amount_tag(
+	symbol: &str,
+	field: Element,
+	result: Option<Element>,
+	end: Element,
+	edge: leptoskit_skribble::Tone,
+	key: impl Hash,
+) -> Element {
+	let seed = 7;
+	let ink = components::input(seed, INPUT_THEME);
+	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, key));
+	View()
+		.class("relative w-full flex-row items-center py-[2px] pl-2 pr-1")
+		.child(
+			// Behind the field, so the focus outline is drawn over the edge
+			// and not inside it.
+			View()
+				.aria_hidden(true)
+				.class("absolute inset-0 rounded-xl border-2")
+				.class(tone_class("border", edge))
+				.class(crate::theme::BG_PAPER),
+		)
+		.child(focus.indicator())
+		.child(
+			Text(symbol.to_owned())
+				.aria_hidden(true)
+				.class("shrink-0 text-base font-semibold")
+				.class(tone_class("text", edge)),
+		)
+		.child(
+			focus.control(
+				field
+					.class("min-h-11 min-w-0 flex-1 border-0 px-0 text-base text-end")
+					.class(if result.is_some() { "pt-1 pb-5" } else { "py-2" })
+					.class(tone_class("bg", TRANSPARENT))
+					.class(crate::theme::FIGURES)
+					.class(crate::theme::TEXT_INK),
+			),
+		)
+		.child(end)
+		.child(
+			View()
+				.class("absolute bottom-[4px] left-2 right-8 items-end")
+				.children(result),
+		)
+}
+
 /// The white box behind a field, with the hand-drawn outline on focus.
 fn boxed_field(ink: &Ink, field: Element, key: impl Hash) -> Element {
 	let focus = FocusOutline::new(ink, BALLPOINT, FocusIndicator::WhileFocused, key);
@@ -311,12 +390,6 @@ pub fn labeled_editor(label: &str, field: Element, seed: i64) -> Element {
 		)
 }
 
-/// A labelled amount field with the currency's symbol written before the
-/// figure, so an empty field already says what it holds.
-pub fn labeled_money_editor(label: &str, symbol: &str, field: Element, seed: i64) -> Element {
-	money_editor(label, symbol, field, seed, false, None)
-}
-
 /// How a number field is drawn.
 #[derive(Clone, Copy)]
 pub(crate) struct NumberLook<'a> {
@@ -328,6 +401,17 @@ pub(crate) struct NumberLook<'a> {
 	pub(crate) seed: i64,
 }
 
+impl NumberLook<'_> {
+	/// The plain box of [`labeled_editor`].
+	pub(crate) const fn plain(seed: i64) -> Self {
+		Self {
+			symbol: "",
+			hero: false,
+			seed,
+		}
+	}
+}
+
 /// A labelled number field with `end`, such as its step buttons, inside the
 /// box after the figure.
 pub(crate) fn number_editor(
@@ -336,7 +420,7 @@ pub(crate) fn number_editor(
 	field: Element,
 	end: Element,
 ) -> Element {
-	money_editor(label, look.symbol, field, look.seed, look.hero, Some(end))
+	money_editor(label, look.symbol, field, look.seed, look.hero, end)
 }
 
 fn money_editor(
@@ -345,7 +429,7 @@ fn money_editor(
 	field: Element,
 	seed: i64,
 	hero: bool,
-	end: Option<Element>,
+	end: Element,
 ) -> Element {
 	let ink = components::input(seed, INPUT_THEME);
 	let focus = FocusOutline::new(&ink, BALLPOINT, FocusIndicator::WhileFocused, (seed, label));
@@ -370,7 +454,7 @@ fn money_editor(
 						.class(tone_class("text", crate::theme::INK_3))
 				}))
 				.child(focus.control(field))
-				.children(end),
+				.child(end),
 		)
 }
 
@@ -759,13 +843,55 @@ fn sticker_drawn(
 	size: &str,
 	edge: Edge,
 ) -> Element {
+	cut_paper(
+		Paper {
+			outline: hue.pen,
+			face: hue.wash,
+			shadow_outline: hue.pen,
+			shadow: hue.fill,
+		},
+		seed,
+		content,
+		size,
+		edge,
+	)
+}
+
+/// A sheet of writing paper: white, inked round the edge and lifted off the
+/// page like a [`sticker`]. It fills its parent's height, so sheets side by
+/// side line up, and it is framed like a [`long_sticker`]. `content` brings its
+/// own padding.
+pub(crate) fn paper(seed: i64, content: Element) -> Element {
+	cut_paper(
+		Paper {
+			outline: crate::theme::SECONDARY_OUTLINE,
+			face: crate::theme::SHEET,
+			shadow_outline: crate::theme::PRIMARY_SHADOW,
+			shadow: crate::theme::PRIMARY_SHADOW,
+		},
+		seed,
+		content,
+		"h-full",
+		Edge::Framed,
+	)
+}
+
+/// The tones of a piece of cut paper and of the copy behind it.
+struct Paper {
+	outline: leptoskit_skribble::Tone,
+	face: leptoskit_skribble::Tone,
+	shadow_outline: leptoskit_skribble::Tone,
+	shadow: leptoskit_skribble::Tone,
+}
+
+fn cut_paper(paper: Paper, seed: i64, content: Element, size: &str, edge: Edge) -> Element {
 	use leptoskit_skribble::FillStyle;
 	let shadow = Ink::outline(InkShape::Rectangle, STICKER_CANVAS, seed + 1, OPENBUDGET)
-		.outlined(hue.pen)
-		.filled(FillStyle::Solid, hue.fill);
+		.outlined(paper.shadow_outline)
+		.filled(FillStyle::Solid, paper.shadow);
 	let face = Ink::outline(InkShape::Rectangle, STICKER_CANVAS, seed, OPENBUDGET)
-		.outlined(hue.pen)
-		.filled(FillStyle::Solid, hue.wash);
+		.outlined(paper.outline)
+		.filled(FillStyle::Solid, paper.face);
 	let draw = |ink: &Ink| match edge {
 		Edge::Stretched => layer(&ink.drawing()),
 		Edge::Framed => leptoskit_skribble::ink::frame(ink),

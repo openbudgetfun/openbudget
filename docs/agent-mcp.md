@@ -120,10 +120,22 @@ account-deleted notice also disconnect every AI app and revoke every personal
 access token; signing one device out does not. A personal access token stops
 working when its account is disabled.
 
-People see and disconnect connected AI apps under **Settings → AI apps**
-(`POST /agentOAuth/listConnections` and `POST /agentOAuth/disconnect`). Both
-answer `NotFound` for an app that is not connected. Disconnecting revokes the
-app's tokens, so the next MCP call is refused.
+People see and disconnect connected AI apps under **Your AI**, where each app
+is a letter they can tear up (`POST /agentOAuth/listConnections` and
+`POST /agentOAuth/disconnect`). Both answer `NotFound` for an app that is not
+connected. Disconnecting revokes the app's tokens, so the next MCP call is
+refused.
+
+`lastUsedAt` in that list is when the app last called a tool, got a prompt or
+read a budget resource, recorded at most once a minute. It is empty until the
+first such call: signing in, renewing tokens and listing the tools do not
+count. Disconnecting an app clears it. For a personal access token it is the
+last request of any kind.
+
+Each suggestion an app makes keeps the connection's id (`connectionId`) and the
+app's name at the time (`appName`). Suggestions from OpenBudget's own Money
+guide have neither. An app chooses its own name when it registers, so the name
+says what the app calls itself, not who made it.
 
 Two optional settings tune the sign-in. Each stops the server from starting
 when its value is malformed, rather than falling back to a default:
@@ -160,7 +172,7 @@ fault says only to try again.
 
 ## Create a personal access token
 
-1. Open OpenBudget and go to **More → Connected AI apps**.
+1. Open OpenBudget, go to **Your AI** and choose **another app**.
 2. Choose **Create an access token**, give it a name such as `Claude Code`,
    and choose what it can do.
 3. Copy the `obk_...` token immediately. It is shown once and cannot be

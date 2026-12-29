@@ -38,6 +38,12 @@ fn external(v: &Value, counts: &mut HashMap<String, usize>) -> Result<String> {
 }
 impl Register {
 	pub(super) async fn reconcile(&mut self, v: &Value) -> Result<Value> {
+		self.reconcile_but(v, &[]).await
+	}
+
+	/// [`Self::reconcile`], leaving `open` as it is and out of the cleared
+	/// balance, even where the person has marked one cleared.
+	pub(super) async fn reconcile_but(&mut self, v: &Value, open: &[Tid]) -> Result<Value> {
 		let mut a = self.bank(id(v, "accountId")?).await?;
 		let e = self.book(a.entity_id)?;
 		if posting(&a).is_err() {
@@ -49,16 +55,19 @@ impl Register {
 			number(v, "statementBalanceMinor")?.into(),
 			"statementBalanceMinor",
 		)?;
-		let rows = Transaction::query()
+		let mut rows = Transaction::query()
 			.filter(|t| {
 				t.entity_id.eq(e.id)
 					& t.account_id.eq(a.id)
 					& t.date.lte(date)
+					// The opening balance already holds what history did.
+					& t.kind.ne(HISTORY.to_owned())
 					& t.status
 						.in_list(vec!["cleared".to_owned(), "reconciled".to_owned()])
 			})
 			.all(&self.tx)
 			.await?;
+		rows.retain(|t| !open.contains(&t.id));
 		let cleared = safe(
 			rows.iter().map(|t| i128::from(t.amount_minor)).sum(),
 			"The cleared balance",

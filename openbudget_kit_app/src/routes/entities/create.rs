@@ -12,6 +12,7 @@ use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_api::EntityKind;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
 use openbudget_money::Sign;
@@ -28,6 +29,8 @@ use crate::components::number_field::Pad;
 use crate::components::sketch::HandButton;
 use crate::components::sketch::NumberLook;
 use crate::components::sketch::labeled_editor;
+use crate::components::sketch::long_sticker;
+use crate::components::sketch::ruled_editor;
 use crate::components::tax::countries as tax_countries;
 use crate::navigation;
 use crate::routes::Budgets;
@@ -35,7 +38,7 @@ use crate::routes::Goals;
 use crate::routes::Login;
 use crate::routes::Navigation;
 use crate::routes::Plan;
-use crate::routes::index::entry_page;
+use crate::routes::index::entry_page_in;
 use crate::routes::index::entry_title;
 use crate::services::session;
 use crate::services::session::Session;
@@ -238,7 +241,8 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 		}
 	};
 	// A long step scrolls under its title rather than centring it.
-	let page = entry_page(
+	let page = entry_page_in(
+		step_hue(step),
 		intro.class("pt-5 md:self-start md:pt-10"),
 		main.test_id("setup-step"),
 		None,
@@ -267,6 +271,17 @@ struct Context {
 	/// The first step's own, for linking a bank to send the person back to
 	/// an answer it cannot make a budget from.
 	budget_tried: RwSignal<bool>,
+}
+
+/// The colour of a step's card and of its place in the step list: what the
+/// step makes, in the colour that part of the app wears. Accounts are mint
+/// and the Plan is pink; the budget that holds them both starts on sky.
+fn step_hue(step: Step) -> Hue {
+	match step {
+		Step::Budget => SKY,
+		Step::Money => MINT,
+		Step::Categories => PINK,
+	}
 }
 
 /// The step list, the step's title and what it is for.
@@ -388,31 +403,33 @@ fn steps(current: Step, started: bool) -> Element {
 	let items = Step::ALL.into_iter().map(|step| {
 		let done = step.number() < current.number() || started;
 		let here = step == current && !started;
+		let hue = step_hue(step);
+		// Each step is a tile in the colour of its card: filled once it is
+		// reached, and an outline while it waits.
+		let (tile, words) = if here || done { (hue.pen, OPENBUDGET.on(hue.pen)) } else { (TRANSPARENT, INK_2) };
 		let marker = if done {
-			Icon::Check.draw("size-4", BALLPOINT)
+			Icon::Check.draw("size-4", words)
 		} else {
 			Text(step.number().to_string())
 				.class(FIGURES)
 				.class("text-sm leading-5")
-				.class(tone_class("text", if here { BALLPOINT } else { INK_3 }))
+				.class(tone_class("text", words))
 		};
 		View()
-			.class("flex-row items-center gap-1.5 rounded-[0.75rem] px-2 py-0.5")
-			.class(if here {
-				crate::theme::BG_SELECT
-			} else {
-				""
-			})
+			.class("flex-row items-center gap-1.5 rounded-[0.75rem] py-1 pl-1 pr-2")
+			.class(if here { tone_class("bg", hue.wash) } else { String::new() })
 			.child(
 				View()
-					.class("size-5 items-center justify-center")
+					.class("size-6 items-center justify-center rounded-lg border-2")
+					.class(tone_class("border", hue.pen))
+					.class(tone_class("bg", tile))
 					.child(marker),
 			)
 			.child(
 				Text(step.label())
 					.class("text-sm leading-5")
 					.class(if here { "font-semibold" } else { "" })
-					.class(tone_class("text", if here { BALLPOINT } else { INK_2 })),
+					.class(tone_class("text", if here { INK } else { INK_2 })),
 			)
 	});
 	View()
@@ -571,14 +588,16 @@ fn budget_step(
 			let sketch = sketch.cloned();
 			// A phone shows the kinds alone so Continue stays in reach; the
 			// table width has room for what each is for.
-			let option = if navigation::table_width() {
-				calm_forms::choice_detail(title, detail, draft.kind == kind)
-			} else {
-				calm_forms::choice(title, draft.kind == kind)
+			let detail = if navigation::table_width() { detail } else { "" };
+			let (icon, hue) = match kind {
+				EntityKind::Individual => (Icon::HouseHeart, PINK),
+				EntityKind::SoleTrader => (Icon::Hammer, TEAL),
+				EntityKind::Company => (Icon::Books, INDIGO),
 			};
-			option.on_press(move || {
-				memory.edit(|draft| draft.set_kind(kind, sketch.as_ref()));
-			})
+			calm_forms::choice_card_edged(title, detail, icon, hue, draft.kind == kind)
+				.on_press(move || {
+					memory.edit(|draft| draft.set_kind(kind, sketch.as_ref()));
+				})
 		});
 
 	let note = if openbudget_money::currency_for_code(&draft.currency).is_some() {
@@ -926,7 +945,8 @@ fn money_step(
 	};
 	let kinds = setup::ACCOUNT_KINDS.into_iter().map(|(kind, title)| {
 		let memory = memory.clone();
-		calm_forms::choice(title, draft.account_kind == kind)
+		let (icon, hue) = calm_forms::account_kind_look(kind);
+		calm_forms::choice_tile_edged(title, icon, hue, hue.pen, draft.account_kind == kind)
 			.on_press(move || memory.edit(|draft| draft.account_kind = kind))
 	});
 
@@ -1030,7 +1050,7 @@ fn money_step(
 		.child(View().class("gap-2").child(label("Kind of account")).child(
 			calm_forms::radio_group(
 				"Kind of account",
-				"flex-row flex-wrap gap-x-3 gap-y-2",
+				"flex-row flex-wrap gap-3",
 				kinds,
 			),
 		))
@@ -1102,11 +1122,13 @@ fn categories_step(
 		.map(|starter| {
 			let memory = memory.clone();
 			let sketch = sketch.cloned();
+			let groups = starter.groups(sketch.as_ref());
 			calm_forms::choice_detail(
 				starter.label(),
 				&starter.detail(sketch.as_ref()),
 				draft.starter == starter,
 			)
+			.child(swatches(&groups))
 			.on_press(move || {
 				memory.edit(|draft| {
 					draft.starter = starter;
@@ -1115,11 +1137,12 @@ fn categories_step(
 			})
 		});
 
+	let hues = plan_hues(&draft.groups);
 	let groups = draft
 		.groups
 		.iter()
 		.enumerate()
-		.map(|(group, draft_group)| group_editor(&memory, &draft.currency, group, draft_group));
+		.map(|(group, draft_group)| group_editor(&memory, &draft.currency, &hues, group, draft_group));
 	let add_group = {
 		let memory = memory.clone();
 		ledger_layout::quiet_action("Add a group", Icon::Add)
@@ -1183,24 +1206,76 @@ fn categories_step(
 	)
 }
 
-/// One group: its name, then each category with whether it is kept, its
-/// name, and an optional monthly target.
-fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &GroupDraft) -> Element {
+/// The hue each category will have on Plan, by name: dealt as Plan deals
+/// them, over the categories that will be made.
+fn plan_hues(groups: &[GroupDraft]) -> std::collections::BTreeMap<String, Hue> {
+	category_hues(
+		groups
+			.iter()
+			.filter(|group| !group.name.trim().is_empty())
+			.flat_map(|group| &group.categories)
+			.filter(|category| category.keep)
+			.map(|category| category.name.trim())
+			.filter(|name| !name.is_empty()),
+	)
+}
+
+/// The categories a starter brings, as a patch of their colours.
+fn swatches(groups: &[GroupDraft]) -> Element {
+	let hues = plan_hues(groups);
+	let rows = groups.iter().map(|group| {
+		View()
+			.class("flex-row gap-1")
+			.children(group.categories.iter().filter_map(|category| hues.get(category.name.trim())).map(|hue| {
+				View()
+					.class("size-3 rounded-[4px]")
+					.class(tone_class("bg", hue.fill))
+			}))
+	});
+	View()
+		.aria_hidden(true)
+		.class("shrink-0 gap-1 self-center")
+		.children(rows)
+}
+
+/// One group, on a sticker in the hue it has on Plan: its name, then each
+/// category with whether it is kept, its name, and an optional monthly
+/// target. A kept category wears its own hue; one left out has none.
+fn group_editor(
+	memory: &SetupMemory,
+	currency: &str,
+	hues: &std::collections::BTreeMap<String, Hue>,
+	group: usize,
+	draft: &GroupDraft,
+) -> Element {
+	let group_hue = hue_for(&draft.name);
 	let rename = {
 		let memory = memory.clone();
-		TextInput()
-			.value(draft.name.clone())
-			.aria_label("Group name")
-			.class(BODY)
-			.class("min-h-11 w-full min-w-0 rounded-lg border-0 px-2 text-lg font-semibold")
-			.class(tone_class("bg", TRANSPARENT))
-			.class(crate::theme::TEXT_INK)
-			.on_change(move |value| {
-				memory.edit(|draft| draft.groups[group].name = value.to_owned());
-			})
+		ruled_editor(
+			TextInput()
+				.value(draft.name.clone())
+				.aria_label("Group name")
+				.class("text-lg font-bold")
+				.class(crate::theme::TEXT_INK)
+				.on_change(move |value| {
+					memory.edit(|draft| draft.groups[group].name = value.to_owned());
+				}),
+			group_hue.pen,
+			3,
+			("group", group),
+		)
 	};
 	let group_name = draft.name.trim().to_owned();
 	let rows = draft.categories.iter().enumerate().map(|(category, item)| {
+		let hue = hues.get(item.name.trim()).copied().unwrap_or(group_hue);
+		let line = if item.keep { hue.pen } else { CONTROL };
+		// What is kept stands on a strip of its own hue, or on paper where
+		// its group's card already wears that hue and would hide it.
+		let ground = match (item.keep, hue == group_hue) {
+			(true, true) => PAPER,
+			(true, false) => hue.wash,
+			(false, _) => TRANSPARENT,
+		};
 		let keep = {
 			let memory = memory.clone();
 			let spoken = if item.name.trim().is_empty() {
@@ -1208,26 +1283,32 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 			} else {
 				format!("Keep {}", item.name.trim())
 			};
-			calm_forms::check(spoken, item.keep, move |keep| {
+			calm_forms::check_in(hue, spoken, item.keep, move |keep| {
 				memory.edit(|draft| draft.groups[group].categories[category].keep = keep);
 			})
 		};
 		let name = {
 			let memory = memory.clone();
-			TextInput()
-				.value(item.name.clone())
-				.aria_label(format!("Category name, in {group_name}"))
-				.placeholder("Category name")
-				.class(BODY)
-				.class("min-h-11 min-w-0 flex-1 rounded-lg border px-2 text-base")
-				.class(crate::theme::BORDER_RULE)
-				.class(crate::theme::BG_PAPER)
-				.class(tone_class("text", if item.keep { INK } else { INK_3 }))
-				.on_change(move |value| {
-					memory.edit(|draft| {
-						draft.groups[group].categories[category].name = value.to_owned();
-					});
-				})
+			ruled_editor(
+				TextInput()
+					.value(item.name.clone())
+					.aria_label(format!("Category name, in {group_name}"))
+					.placeholder("Category name")
+					.class("text-base")
+					.class(if item.keep { "font-semibold" } else { "" })
+					.class(tone_class("text", if item.keep { INK } else { INK_3 }))
+					.on_change(move |value| {
+						memory.edit(|draft| {
+							draft.groups[group].categories[category].name = value.to_owned();
+						});
+					}),
+				line,
+				5,
+				("name", group, category),
+			)
+			// Wide enough for a name: on a very narrow screen, with large text
+			// or a long target on a phone, the target takes a line of its own.
+			.class("grow basis-[10rem] min-[900px]:basis-[8.5rem]")
 		};
 		let target = {
 			let memory = memory.clone();
@@ -1236,31 +1317,43 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 			} else {
 				format!("Monthly target for {}", item.name.trim())
 			};
-			TextInput()
-				.value(item.target.clone())
-				.aria_label(spoken)
-				.placeholder(format!(
-					"{}/month",
-					openbudget_money::currency_symbol_for_code(currency)
-				))
-				.keyboard(calm_forms::amount_keyboard(currency))
-				.class(FIGURES)
-				.class("min-h-11 w-24 shrink-0 rounded-lg border px-2 text-base text-end md:w-32")
-				.class(crate::theme::BORDER_RULE)
-				.class(crate::theme::BG_PAPER)
-				.class(crate::theme::TEXT_INK)
-				.on_change(move |value| {
+			let field = NumberField::of(
+				&("setup-target", group, category),
+				Kind::money(currency, Sign::Unsigned),
+				&item.target,
+				move |text| {
 					memory.edit(|draft| {
-						draft.groups[group].categories[category].target = value.to_owned();
+						draft.groups[group].categories[category].target = text;
 					});
-				})
+				},
+			);
+			let hint = format!(
+				"{}/month",
+				openbudget_money::currency_symbol_for_code(currency)
+			);
+			let pad = field.open_pad(&spoken, &item.target, None);
+			// An open keypad shows the figure itself, so the tag makes way:
+			// one that grew as it was typed would move the keys.
+			let tag = pad.is_none().then(|| {
+				View()
+					.class("ml-auto min-w-[5.25rem] shrink-0 min-[900px]:w-36")
+					.child(field.tag(&spoken, &item.target, &hint, line, ("target", group, category)))
+			});
+			(tag, pad)
 		};
+		let (target, pad) = target;
 		View()
 			.role(Role::ListItem)
-			.class("min-h-11 flex-row items-center gap-2")
-			.child(keep)
-			.child(name)
-			.child(target)
+			.class("gap-1 rounded-xl py-1 pr-1")
+			.class(tone_class("bg", ground))
+			.child(
+				View()
+					.class("flex-row flex-wrap items-center gap-x-1")
+					.child(keep)
+					.child(name)
+					.children(target),
+			)
+			.children(pad.map(|pad| pad.class("pl-1")))
 	});
 	let add = {
 		let memory = memory.clone();
@@ -1270,17 +1363,21 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 			})
 			.class("self-start")
 	};
-	View()
-		.class("gap-1")
-		.child(rename)
-		.child(
-			View()
-				.role(Role::List)
-				.aria_label(format!("Categories in {group_name}"))
-				.class("gap-1")
-				.children(rows),
-		)
-		.child(add)
+	long_sticker(
+		group_hue,
+		21 + 2 * group as i64,
+		View()
+			.class("gap-2 px-1.5 pb-3 pt-3 md:px-4 md:pb-4")
+			.child(rename.class("mx-1.5 md:mx-1"))
+			.child(
+				View()
+					.role(Role::List)
+					.aria_label(format!("Categories in {group_name}"))
+					.class("gap-1.5")
+					.children(rows),
+			)
+			.child(add),
+	)
 }
 
 /// Starts making the budget, or carries on after a stop.
@@ -1445,4 +1542,25 @@ fn capitalise(text: &str) -> String {
 	chars.next().map_or_else(String::new, |first| {
 		first.to_uppercase().chain(chars).collect()
 	})
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	/// What is ticked in setup wears the hue Plan will deal it, and what is
+	/// left out takes no part: Plan never hears of it.
+	#[test]
+	fn a_kept_category_wears_the_hue_it_will_have_on_plan() {
+		let mut groups = Starter::Household.groups(None);
+		groups[0].categories[1].keep = false;
+		groups[1].categories[0].name = " Groceries ".into();
+		let hues = plan_hues(&groups);
+		let made = [
+			"Rent or mortgage", "Water", "Council tax", "Phone and internet", "Groceries", "Transport", "Eating out",
+			"Rainy day fund", "Holidays",
+		];
+		assert_eq!(hues, category_hues(made));
+		assert!(!hues.contains_key("Energy"));
+	}
 }

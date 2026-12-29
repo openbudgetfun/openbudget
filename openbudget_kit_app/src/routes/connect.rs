@@ -105,7 +105,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 		.child(
 			Text(
 				"Use OpenBudget from the AI app you already pay for. You choose what it may do, \
-				 and you can disconnect it at any time under More.",
+				 and you can disconnect it at any time in Your AI.",
 			)
 			.class("text-base md:text-lg"),
 		);

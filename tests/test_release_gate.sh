@@ -283,6 +283,7 @@ for mutation in '.workflow_run.event="pull_request"' '.workflow_run.head_branch=
 	reject bash "$gate" ios
 	reject bash "$gate" macos
 	reject bash "$gate" internal
+	reject bash "$gate" downloads
 done
 cp "$tmp/upstream" "$GITHUB_EVENT_PATH"
 : >"$GITHUB_OUTPUT"
@@ -327,6 +328,68 @@ reject bash "$gate" android
 GITHUB_EVENT_NAME=workflow_dispatch reject bash "$gate" android
 GITHUB_EVENT_NAME=workflow_dispatch bash "$gate" ios
 echo "Workflow origin, manual dispatch and per-job retry tests passed."
+
+# The downloads are built for a new release or, by hand, for an older tag.
+: >"$GITHUB_OUTPUT"
+reject bash "$gate" downloads
+grep -Fq 'v1.0.0 came before the downloads' "$tmp/error"
+[[ ! -s $GITHUB_OUTPUT ]]
+(
+	export GITHUB_OUTPUT="$tmp/downloads-out" GITHUB_EVENT_PATH="$tmp/downloads-event" GITHUB_SHA
+	# A release that contains the scripts, then a later ordinary commit.
+	git clone -q "$tmp/repo" "$tmp/downloads"
+	cd "$tmp/downloads"
+	git checkout -q -B main "$sha^"
+	git checkout -q "$sha" -- .
+	mkdir -p tools/desktop
+	touch scripts/pack-command.sh
+	git add .
+	git commit -qm release
+	release="$(git rev-parse HEAD)"
+	git tag -f v1.0.0 >/dev/null
+	git update-ref refs/remotes/origin/main HEAD
+	jq --arg sha "$release" '.[0][0].merge_commit_sha=$sha' "$tmp/authentic" >"$tmp/pr"
+	jq -n --arg tree "$(git rev-parse 'HEAD^{tree}')" --arg base "$(git rev-parse HEAD^)" '
+		{tree:{sha:$tree},parents:[{sha:$base}]}' >"$tmp/head"
+	jq --arg sha "$release" '.workflow_run.head_sha=$sha' "$tmp/upstream" >"$GITHUB_EVENT_PATH"
+	expected="$(printf 'is_release_commit=true\nsha=%s\nversion=1.0.0' "$release")"
+	: >"$GITHUB_OUTPUT"
+	bash "$gate" downloads
+	[[ $(cat "$GITHUB_OUTPUT") == "$expected" ]]
+
+	git commit -q --allow-empty -m later
+	GITHUB_SHA="$(git rev-parse HEAD)"
+	git update-ref refs/remotes/origin/main HEAD
+	jq --arg sha "$GITHUB_SHA" '.workflow_run.head_sha=$sha' "$tmp/upstream" >"$GITHUB_EVENT_PATH"
+	: >"$GITHUB_OUTPUT"
+	bash "$gate" downloads
+	[[ $(cat "$GITHUB_OUTPUT") == is_release_commit=false ]]
+
+	export GITHUB_EVENT_NAME=workflow_dispatch
+	git tag v9.9.9
+	git tag v8.0.0 "$(git commit-tree -m stray 'HEAD^{tree}')"
+	: >"$GITHUB_OUTPUT"
+	for tag in '' main 1.0.0 v1.0 v2.0.0 v8.0.0 v9.9.9 'v1.0.0 --help'; do
+		git checkout -q main
+		RELEASE_TAG="$tag" reject bash "$gate" downloads
+	done
+	git checkout -q main
+	GITHUB_REF=refs/heads/feature RELEASE_TAG=v1.0.0 reject bash "$gate" downloads
+	echo '[[]]' >"$tmp/none"
+	mv "$tmp/releases" "$tmp/kept"
+	mv "$tmp/none" "$tmp/releases"
+	RELEASE_TAG=v1.0.0 reject bash "$gate" downloads
+	mv "$tmp/kept" "$tmp/releases"
+	[[ ! -s $GITHUB_OUTPUT ]]
+	git checkout -q main
+	RELEASE_TAG=v1.0.0 bash "$gate" downloads
+	[[ $(cat "$GITHUB_OUTPUT") == "$expected" && $(git rev-parse HEAD) == "$release" ]]
+)
+cp "$tmp/authentic" "$tmp/pr"
+cp "$tmp/original" "$tmp/head"
+bash "$root/tests/test_attach_downloads.sh"
+bash "$root/tests/test_sign_macos.sh"
+echo "Command-line release and older tag tests passed."
 
 export EXPECTED_SHA="$sha" EXPECTED_VERSION=1.0.0 BUILD_NUMBER=2
 LK_RELEASE_PLAN=false bash "$plan" ios

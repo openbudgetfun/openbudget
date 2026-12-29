@@ -26,9 +26,11 @@ use openbudget_db::Payee;
 use openbudget_db::Statement;
 use openbudget_db::Transaction;
 use openbudget_db::Tx;
+use openbudget_mail::letters::NoticeReminder;
+use openbudget_mail::letters::Rise;
 use openbudget_money::MAX_SAFE_MINOR;
 use openbudget_money::currency_for_code;
-use openbudget_money::format_minor_units;
+use openbudget_money::format_minor_for_code;
 use serde_json::Value;
 use serde_json::json;
 
@@ -445,12 +447,8 @@ pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> 
 	}))
 }
 
-#[derive(Debug)]
-pub struct Reminder {
-	pub subject: String,
-	pub text: String,
-}
-pub(super) fn compose(n: &Notice, today: NaiveDate) -> Option<Reminder> {
+/// What `n`'s reminder says on `today`, or `None` on a day without one.
+pub(super) fn compose(n: &Notice, today: NaiveDate) -> Option<NoticeReminder> {
 	let dates: Vec<Deadline> = decode(&n.deadlines.0).ok()?;
 	let stages: Vec<Stage> = decode(&n.stages.0).ok()?;
 	let (action, date, days) = dates.iter().find_map(|d| {
@@ -458,11 +456,6 @@ pub(super) fn compose(n: &Notice, today: NaiveDate) -> Option<Reminder> {
 		let days = (date - today).num_days();
 		matches!(days, 0 | 1 | 3 | 7).then_some((d.action, date, days))
 	})?;
-	let when = match days {
-		0 => "today".into(),
-		1 => "tomorrow".into(),
-		_ => format!("in {days} days"),
-	};
 	let label = match action {
 		Action::PayReduced => "Pay the reduced amount",
 		Action::Challenge => "Challenge or appeal",
@@ -473,12 +466,10 @@ pub(super) fn compose(n: &Notice, today: NaiveDate) -> Option<Reminder> {
 		Action::Ombudsman => "Take the complaint to the ombudsman",
 		Action::Pay => "Pay",
 	};
-	let date = date.format("%a %-d %b %Y");
-	let subject = format!("{label} by {date}: {}", n.issuer.replace(['\r', '\n'], " "));
-	let mut lines = vec![format!("{label} {when}, by {date}.")];
+	let written = |date: NaiveDate| date.format("%a %-d %b %Y").to_string();
 	let code = &n.currency_code;
-	let decimals = currency_for_code(code)?.decimals;
-	let money = |n| format!("{} {code}", format_minor_units(n, decimals));
+	currency_for_code(code)?;
+	let money = |n| format_minor_for_code(n, code);
 	let price = |st: &Stage| {
 		format!(
 			"{}{}",
@@ -492,40 +483,43 @@ pub(super) fn compose(n: &Notice, today: NaiveDate) -> Option<Reminder> {
 			.and_then(|d| civil(d).ok())
 			.is_some_and(|d| d.date_naive() < today)
 	});
-	if let Some(st) = left.next() {
-		lines.push(format!("Due now: {}.", price(st)));
-		if let Some(next) = left.next()
-			&& next.amount_minor > st.amount_minor
-			&& let Some(end) = &st.until
-		{
-			lines.push(format!(
-				"After {} it becomes {}: missing the date costs {}.",
-				civil(end).ok()?.format("%a %-d %b %Y"),
-				price(next),
-				money(next.amount_minor - st.amount_minor)
-			))
-		}
-	}
-	if action == Action::NameDriver {
-		lines.push("Not returning the Section 172 notice can mean 6 penalty points (MS90) and a court case.".into())
-	}
-	if action == Action::Challenge {
-		lines.push("Paying ends a challenge, so a challenge goes in before any payment.".into())
-	}
-	if let Some(r) = &n.reference {
-		lines.push(format!("Reference: {r}."))
-	}
-	lines.push("\nOpenBudget shows the step-by-step guide on the notice. It never pays or submits anything for you.\n\nYou get this email because you asked OpenBudget to remind you about this notice. Turn reminders off on the notice to stop them.\nThis is guidance, not legal advice. Citizens Advice can help with your case for free.".into());
-	Some(Reminder {
-		subject,
-		text: lines.join("\n"),
+	let now = left.next();
+	let rise = match (now, left.next()) {
+		(Some(st), Some(next)) if next.amount_minor > st.amount_minor => match &st.until {
+			Some(end) => Some(Rise {
+				after: written(civil(end).ok()?.date_naive()),
+				becomes: price(next),
+				extra: money(next.amount_minor - st.amount_minor),
+			}),
+			None => None,
+		},
+		_ => None,
+	};
+	Some(NoticeReminder {
+		action: label,
+		pays: matches!(action, Action::PayReduced | Action::Pay),
+		issuer: n.issuer.clone(),
+		date: written(date),
+		days: u8::try_from(days).ok()?,
+		due: now.map(price),
+		rise,
+		warning: match action {
+			Action::NameDriver => Some(
+				"Not returning the Section 172 notice can mean 6 penalty points (MS90) and a court case.",
+			),
+			Action::Challenge => {
+				Some("Paying ends a challenge, so a challenge goes in before any payment.")
+			}
+			_ => None,
+		},
+		reference: n.reference.clone(),
 	})
 }
 /// The reminder `n` earns at `now`, with the civil day it is for, or `None`.
 /// Sent from 08:00 in the budget's time zone, once a day, only while the
 /// notice is open or challenged, reminders are on and the budget is not
 /// archived. `crate::background::notice_reminders` sends it.
-pub(crate) fn select(n: &Notice, e: &Entity, now: Time) -> Option<(Time, Reminder)> {
+pub(crate) fn select(n: &Notice, e: &Entity, now: Time) -> Option<(Time, NoticeReminder)> {
 	let (day, hour) = local(e, now).ok()?;
 	if !active(n)
 		|| !n.remind_by_email

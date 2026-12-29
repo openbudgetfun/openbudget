@@ -36,6 +36,10 @@ pub struct Transaction {
 	pub fx_rate_date: Option<String>,
 	pub fx_rate_source: Option<FxRateSource>,
 	pub kind: Option<TransactionKind>,
+	/// Whether it is from before its account's opening balance: a record
+	/// that changes no balance and no plan.
+	#[serde(default)]
+	pub history: bool,
 	pub status: Option<TransactionStatus>,
 	pub flag: Option<TransactionFlag>,
 	pub payee_id: Option<String>,
@@ -52,6 +56,15 @@ pub struct TransactionView {
 	pub account_currency_code: String,
 	pub account_name: String,
 	pub payee_name: Option<String>,
+	/// The linked bank's own category, as information. Never an envelope.
+	#[serde(default)]
+	pub bank_category: Option<String>,
+	/// What the bank says was charged where it was spent, when that is
+	/// another currency.
+	#[serde(default)]
+	pub original_amount_minor: Option<i64>,
+	#[serde(default)]
+	pub original_currency_code: Option<String>,
 	pub transfer_peer: Option<TransferPeer>,
 	#[serde(default)]
 	pub lines: Vec<TransactionLine>,

@@ -1,6 +1,5 @@
 //! Authenticated bank linking and on-demand synchronization.
 mod client;
-mod fx;
 mod import;
 mod revoke;
 #[cfg(test)]
@@ -24,7 +23,9 @@ use serde_json::json;
 use self::client::Config;
 use self::client::Provider;
 use self::client::post;
+use self::import::Request;
 use crate::BackendState;
+use crate::api::bank_feed::Intake;
 use crate::api::codec::ApiError;
 use crate::api::codec::WireFormat;
 use crate::api::codec::decode_body;
@@ -194,6 +195,32 @@ pub async fn revoke_items(state: &BackendState, connections: &[PlaidConnection])
 	}
 }
 
+/// Whether Plaid is set up here for banks in `country`.
+pub(crate) fn covers(state: &BackendState, country: &str) -> bool {
+	Config::load(state).is_ok_and(|config| {
+		config
+			.countries
+			.iter()
+			.any(|c| c.eq_ignore_ascii_case(country))
+	})
+}
+
+/// Asks Plaid for anything new on the connection `id`.
+///
+/// # Errors
+///
+/// As the `syncConnection` route.
+pub(crate) async fn read_again(
+	state: &BackendState,
+	user: Id<AuthAccount>,
+	id: uuid::Uuid,
+) -> Result<(), ApiError> {
+	let args = json!({"connectionId": id});
+	handle(state, user, "syncConnection", WireFormat::Json, args, None)
+		.await
+		.map(drop)
+}
+
 /// Dispatches authenticated POST requests. Unknown connection ids and access
 /// refusals are resolved before any provider configuration or token lookup.
 pub async fn dispatch(
@@ -247,29 +274,31 @@ async fn handle(
 		let config = Config::load(state)?;
 		let provider = fake.unwrap_or(&config.http);
 		if method == "removeConnection" {
-			let tx = db.begin_serializable().await?;
+			let mut intake = Intake::begin(state, user, entity.id).await?;
 			let row = PlaidConnection::query()
 				.filter(|r| r.id.eq(id) & r.entity_id.eq(entity.id))
-				.one(&tx)
+				.one(intake.tx())
 				.await?;
-			for mut acc in Account::query()
+			Account::update()
 				.filter(|a| a.entity_id.eq(entity.id) & a.plaid_connection_id.eq(Some(id)))
-				.all(&tx)
-				.await?
-			{
-				acc.plaid_connection_id = None;
-				acc.save(&tx).await?;
-			}
-			revoke::enqueue(&tx, &row).await?;
+				.set(|a| a.plaid_connection_id, None::<Id<PlaidConnection>>)
+				.run(intake.tx())
+				.await?;
+			intake.disconnect(id.uuid()).await?;
+			revoke::enqueue(intake.tx(), &row).await?;
 			PlaidConnection::query()
 				.filter(|r| r.id.eq(id) & r.entity_id.eq(entity.id))
-				.delete(&tx)
+				.delete(intake.tx())
 				.await?;
-			tx.commit().await?;
+			intake.finish(state).await?;
 			revoke::after_commit(db, provider, &config.key, &[row]).await;
 			return Ok(encode_response(fmt, &()));
 		}
-		let updated = sync(state, provider, &config, &entity, row, false).await?;
+		let request = Request {
+			user,
+			account: None,
+		};
+		let updated = sync(state, provider, &config, &entity, row, request).await?;
 		return Ok(encode_response(fmt, &updated));
 	}
 	if method == "configured" {
@@ -311,6 +340,23 @@ async fn handle(
 	if entity.archived_at.is_some() {
 		return Err(invalid("An archived entity rejects imports"));
 	}
+	// The account to update, when linking for one the person already has.
+	// Checked before Plaid is asked for anything, so a wrong one costs no
+	// link.
+	let account = match field(&args, "accountId") {
+		Some(raw) => {
+			let account = parse_id::<Account>(raw, "accountId")?;
+			if !Account::query()
+				.filter(|a| a.id.eq(account) & a.entity_id.eq(id))
+				.exists(db)
+				.await?
+			{
+				return Err(ApiError::not_found("Account not found"));
+			}
+			Some(account)
+		}
+		None => None,
+	};
 	let config = Config::load(state)?;
 	let provider = fake.unwrap_or(&config.http);
 	let public = match method {
@@ -398,7 +444,8 @@ async fn handle(
 		}
 		_ => field(&args, "publicToken").unwrap_or_default().to_owned(),
 	};
-	let connection = exchange(state, provider, &config, &entity, &public).await?;
+	let request = Request { user, account };
+	let connection = exchange(state, provider, &config, &entity, &public, request).await?;
 	Ok(encode_response(fmt, &connection))
 }
 
@@ -408,6 +455,7 @@ async fn exchange(
 	config: &Config,
 	entity: &Entity,
 	public: &str,
+	request: Request,
 ) -> Result<Wire, ApiError> {
 	let result: Value = post(
 		provider,
@@ -456,7 +504,7 @@ async fn exchange(
 		.insert(db)
 		.await?
 	};
-	sync(state, provider, config, entity, row, true).await
+	sync(state, provider, config, entity, row, request).await
 }
 
 async fn sync(
@@ -465,12 +513,12 @@ async fn sync(
 	config: &Config,
 	entity: &Entity,
 	row: PlaidConnection,
-	linked: bool,
+	request: Request,
 ) -> Result<Wire, ApiError> {
 	let result = async {
 		let token = open(&row, &config.key)?;
 		let (saved, skipped) =
-			import::refresh(state, provider, config, entity, &row, &token, linked).await?;
+			import::refresh(state, provider, config, entity, &row, &token, request).await?;
 		let mut response = wire(saved);
 		response.skipped_rows = Some(skipped);
 		Ok(response)

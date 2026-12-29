@@ -11,6 +11,10 @@
 //!   them as an FX difference rather than income or spending.
 //! * Allocations: what each envelope was given, in every month.
 //!
+//! Transactions of kind `history`, from before an account's opening balance,
+//! are in none of these: the opening balance already holds what they did. They
+//! are added up apart, for the averages and reports that look back.
+//!
 //! Every query is bound to the entity ids the caller was authorised for,
 //! and reads through the connection it is given, so a caller can run all
 //! of them in one snapshot. Readers go through [`kept`], which adds up a
@@ -25,6 +29,7 @@ use std::collections::HashMap;
 use openbudget_core::budgeting::EnvelopeMonthAmounts;
 use openbudget_db::Dialect;
 use openbudget_db::Entity;
+use openbudget_db::HISTORY;
 use openbudget_db::Id;
 use openbudget_db::Read;
 use openbudget_db::Statement;
@@ -48,6 +53,9 @@ pub(in crate::api::budget) struct MonthFlows {
 	pub(in crate::api::budget) fx_difference_minor: i64,
 	/// Transactions with an unassigned outflow.
 	pub(in crate::api::budget) uncategorized_count: i64,
+	/// Unassigned inflows from before the account's opening balance. A
+	/// record only: in none of the figures above, and not in [`Self::net`].
+	pub(in crate::api::budget) history_income_minor: i64,
 }
 
 impl MonthFlows {
@@ -64,6 +72,9 @@ type ByEnvelope = HashMap<Uuid, BTreeMap<i32, i64>>;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::api::budget) struct Totals {
 	activity: ByEnvelope,
+	/// Activity from before an account's opening balance, which no plan
+	/// figure includes.
+	history: ByEnvelope,
 	allocations: ByEnvelope,
 	flows: BTreeMap<i32, MonthFlows>,
 }
@@ -94,6 +105,15 @@ impl Totals {
 			}
 		}
 		out
+	}
+
+	/// Each envelope's activity in `month` from before an account's opening
+	/// balance. An envelope without any is absent.
+	pub(in crate::api::budget) fn history(&self, month: i32) -> HashMap<String, i64> {
+		self.history
+			.iter()
+			.filter_map(|(envelope, months)| Some((envelope.to_string(), *months.get(&month)?)))
+			.collect()
 	}
 
 	/// The flows of each month before `end`.
@@ -252,8 +272,19 @@ async fn totals(conn: &impl Read, rows: Rows<'_>) -> Result<HashMap<Uuid, Totals
 	let mut out: HashMap<Uuid, Totals> = HashMap::new();
 	for row in activity {
 		let (entity, envelope, m) = (uuid(&row[0])?, uuid(&row[1])?, month(&row[2])?);
-		let slot = out.entry(entity).or_default().activity.entry(envelope).or_default().entry(m).or_insert(0);
-		*slot = checked_add(*slot, minor_amount(&row[3], "Envelope activity")?, "Envelope activity")?;
+		let amount = minor_amount(&row[3], "Envelope activity")?;
+		let totals = out.entry(entity).or_default();
+		let by_envelope = match &row[4] {
+			Value::Int(0) => &mut totals.activity,
+			Value::Int(1) => &mut totals.history,
+			other => return Err(undecodable("kind", other)),
+		};
+		let slot = by_envelope
+			.entry(envelope)
+			.or_default()
+			.entry(m)
+			.or_insert(0);
+		*slot = checked_add(*slot, amount, "Envelope activity")?;
 	}
 	for row in flows {
 		let (entity, m) = (uuid(&row[0])?, month(&row[1])?);
@@ -264,6 +295,10 @@ async fn totals(conn: &impl Read, rows: Rows<'_>) -> Result<HashMap<Uuid, Totals
 		let inflow = minor_amount(&row[3], "Uncategorised inflow")?;
 		let outflow = minor_amount(&row[4], "Uncategorised outflow")?;
 		let slot = out.entry(entity).or_default().flows.entry(m).or_default();
+		if kind == HISTORY {
+			slot.history_income_minor = checked_add(slot.history_income_minor, inflow, "Income")?;
+			continue;
+		}
 		// A transaction has one kind, so the kinds' counts never overlap.
 		slot.uncategorized_count =
 			checked_add(slot.uncategorized_count, minor_amount(&row[5], "Uncategorised count")?, "Uncategorised count")?;
@@ -302,13 +337,14 @@ pub(super) fn activity_statement(dialect: Dialect, rows: Rows<'_>) -> Result<Sta
 	let rows = args.select(rows)?;
 	let sql = format!(
 		"SELECT tx.\"entity_id\", tl.\"envelope_id\", {ym} AS ym, \
-		 CAST(COALESCE(SUM(tl.\"base_amount_minor\"), 0) AS TEXT) \
+		 CAST(COALESCE(SUM(tl.\"base_amount_minor\"), 0) AS TEXT), \
+		 CASE WHEN tx.\"kind\" = '{HISTORY}' THEN 1 ELSE 0 END AS past \
 		 FROM \"transaction\" tx \
 		 JOIN \"transaction_line\" tl ON tl.\"transaction_id\" = tx.\"id\" \
 		 JOIN account a ON a.id = tx.account_id AND a.entity_id = tx.entity_id \
 		 WHERE {rows} \
 		 AND tl.\"envelope_id\" IS NOT NULL \
-		 GROUP BY tx.\"entity_id\", tl.\"envelope_id\", ym"
+		 GROUP BY tx.\"entity_id\", tl.\"envelope_id\", ym, past"
 	);
 	Ok(Statement { sql, args: args.values })
 }

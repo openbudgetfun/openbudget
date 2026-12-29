@@ -148,10 +148,22 @@ pub const EXEMPT: &[(&str, &str)] = &[
 		"audit_event",
 		"written beside a write another table already notes",
 	),
+	(
+		"bank_entry",
+		"what the bank said; the register rows made from it are noted by their own table",
+	),
+	(
+		"bank_feed",
+		"written beside its account or its connection, which are noted by their own tables",
+	),
 	("budget_change", "the notes themselves"),
 	("budget_month_change", "the notes of which months moved"),
 	("budget_revision", "the counters themselves"),
 	("dashboard", "private to the person who arranged it"),
+	(
+		"monzo_connection",
+		"changes on every read; the accounts and entries it brings are noted by their own tables",
+	),
 	("widget", "private to the person who keeps it, and it holds no figures"),
 	("widget_edit", "a question to one person; what they confirm is noted by the table it changes"),
 	("widget_revision", "how a private widget was before a change"),

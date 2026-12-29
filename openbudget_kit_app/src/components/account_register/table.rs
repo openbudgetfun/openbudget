@@ -28,6 +28,7 @@ use openbudget_messages::Messages;
 
 use super::Balances;
 use super::Context;
+use super::bank;
 use super::changes::Mutation;
 use super::load_balances;
 use super::pencil;
@@ -299,7 +300,7 @@ impl Ledger {
 			&ctx.route.entity_id,
 			&key,
 			Area::Register,
-			ctx.route.sheet.is_some() || ledger.busy() || ledger.page.with(|p| p.loading),
+			bank::drafting(ctx) || ledger.busy() || ledger.page.with(|p| p.loading),
 		);
 		if seen.get_untracked() != revision || newer == LiveUpdate::Refresh {
 			seen.set(revision);
@@ -863,7 +864,7 @@ impl Ledger {
 							row,
 							tab_stop,
 							clearance_column,
-							running,
+							running.filter(|_| !row.transaction.history),
 							categories.as_ref().expect("non-empty display"),
 						)
 					},
@@ -874,7 +875,11 @@ impl Ledger {
 						.as_deref()
 						.and_then(|id| self.pending_feedback(id)),
 				);
-			running = running.map(|balance| balance.saturating_sub(row.transaction.amount_minor));
+			// History is from before the opening balance and moved none of it.
+			if !row.transaction.history {
+				running =
+					running.map(|balance| balance.saturating_sub(row.transaction.amount_minor));
+			}
 		}
 		if failed {
 			let ledger = self.clone();

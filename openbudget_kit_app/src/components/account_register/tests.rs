@@ -436,7 +436,7 @@ fn tap(tester: &mut WidgetTester, name: &str) {
 }
 
 fn enter(tester: &mut WidgetTester, label: &str, value: &str) {
-	tester.enter_text(&Finder::label(label), value).unwrap();
+	crate::test_api::type_into(tester, label, value);
 }
 
 fn expected_create(date: &str, value: i64, payee_id: Option<&str>) -> Value {
@@ -849,17 +849,31 @@ async fn sign_keys_switch_the_money_fields_and_escape_keeps_the_draft() {
 			tap(&mut tester, "Add transaction");
 			let out = Finder::label("Spent");
 			let into = Finder::label("Received");
-			enter(&mut tester, "Spent", "12.34");
+			// A sign typed first says which way the money went.
+			let focused = |tester: &WidgetTester, field: &Finder| {
+				tester.find(field).unwrap().props.focus_request
+			};
 			tester.press_key(&out, KeyPress::new("+")).unwrap();
-			assert_eq!(
-				tester.find(&into).unwrap().props.value.as_deref(),
-				Some("12.34")
-			);
+			assert!(focused(&tester, &into) > focused(&tester, &out));
 			tester.press_key(&into, KeyPress::new("-")).unwrap();
-			assert_eq!(
-				tester.find(&out).unwrap().props.value.as_deref(),
-				Some("12.34")
-			);
+			assert!(focused(&tester, &out) > focused(&tester, &into));
+			// After a figure it is left to the field, to carry on a sum.
+			enter(&mut tester, "Spent", "12.34");
+			assert!(tester.press_key(&out, KeyPress::new("+")).is_err());
+			enter(&mut tester, "Received", "12.34");
+			assert!(tester.press_key(&into, KeyPress::new("-")).is_err());
+			enter(&mut tester, "Spent", "12.34");
+			// In the empty field beside a figure, it switches sides and takes
+			// the figure along rather than typing over it.
+			let holds = |tester: &WidgetTester, field: &Finder| {
+				tester.find(field).unwrap().props.value.clone().unwrap_or_default()
+			};
+			for (from, key, to) in [(&into, "+", &into), (&out, "-", &out), (&into, "-", &out)] {
+				tester.press_key(from, KeyPress::new(key)).unwrap();
+				assert_eq!(holds(&tester, to), "12.34", "{key}");
+				let other = if std::ptr::eq(to, &out) { &into } else { &out };
+				assert_eq!(holds(&tester, other), "", "{key}");
+			}
 			tester.press_key(&out, KeyPress::new("Escape")).unwrap();
 			assert!(
 				tester
@@ -1431,6 +1445,44 @@ async fn register_keeps_its_payee_column_at_every_tablet_and_desktop_width() {
 			}
 		})
 		.await;
+}
+
+/// A browser sizes a tax field's parts by their longest line before wrapping
+/// them, so without a limit the category descriptions, or a long code, stretch
+/// the pane. The tester's own layout wraps them either way, so this reads the
+/// limits themselves.
+#[test]
+fn a_transactions_tax_details_are_no_wider_than_their_row() {
+	use leptoskit::native::NativeProps;
+	use leptoskit::native::StyleContext;
+	use leptoskit::prelude::View;
+	use leptoskit::yoga::Dimension;
+	use leptoskit::yoga::Size;
+	use leptoskit::yoga::Style;
+
+	let code = "universal.out_of_scope.owner_capital_and_drawings";
+	let field = super::selection::tax_field("Tax", Some(code), View().test_id("control"));
+	let row = &field.children[1].children[0];
+	assert_eq!(row.children.len(), 2, "the category and its control");
+	for (held, part) in row.children.iter().zip(["category", "control"]) {
+		assert_eq!(held.children.len(), 1, "the {part}'s own box");
+		for width in [390.0, 1440.0] {
+			let context = StyleContext {
+				viewport: Size::new(width, 900.0),
+				..StyleContext::default()
+			};
+			let (mut style, mut props) = (Style::default(), NativeProps::default());
+			held.classes().apply(&mut style, &mut props, &context);
+			assert_eq!(style.max_width, Dimension::Percent(1.0), "{part} at {width}");
+			assert_eq!(style.min_width, Dimension::Points(0.0), "{part} at {width}");
+		}
+	}
+	let shown = &row.children[0].children[0];
+	assert_eq!(
+		shown.text_content().split('\u{200b}').collect::<Vec<_>>(),
+		["universal.", "out_of_scope.", "owner_capital_and_drawings"],
+		"a code can break after its dots"
+	);
 }
 
 #[tokio::test(flavor = "current_thread")]

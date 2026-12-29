@@ -10,12 +10,13 @@ A release pull request should not look ready while a store signing environment h
   for ordinary pull requests. For `chore/release/release-pr` it requires that the release commit's
   parent is current main and that the newest readiness run for that exact commit succeeded.
 
-| Environment          | Checked when                             |
-| -------------------- | ---------------------------------------- |
-| `android-play-aab`   | always                                   |
-| `android-solana-apk` | always                                   |
-| `ios-store`          | always                                   |
-| `mac-app-store`      | `MAC_APP_STORE_ENABLED` is set to `true` |
+| Environment          | Checked when                                    |
+| -------------------- | ----------------------------------------------- |
+| `android-play-aab`   | always                                          |
+| `android-solana-apk` | always                                          |
+| `ios-store`          | always                                          |
+| `mac-app-store`      | `MAC_APP_STORE_ENABLED` is set to `true`        |
+| `desktop-release`    | `MAC_DOWNLOAD_SIGNING_ENABLED` is set to `true` |
 
 ## Presence is not validity
 
@@ -39,7 +40,8 @@ Do these in order. Steps 1, 2 and 5 are repository settings for the owner; no wo
    workflow cannot prevent that. Under **Settings → Environments**, choose **Selected branches and
    tags** and add only the branch `main`.
 2. Add a distinct `OP_SERVICE_ACCOUNT_TOKEN` to each environment as described for
-   [iOS](ios-ci.md), [Android](android-ci.md) and [Mac](mac-app-store.md). Keep no repository or
+   [iOS](ios-ci.md), [Android](android-ci.md), [the Mac App Store](mac-app-store.md) and
+   [the Mac downloads](desktop-signing.md). Keep no repository or
    organization secret with that name: the first readiness job fails if one exists.
 3. Merge the workflows. Run `gh workflow run signing-readiness.yml --ref main` and confirm that
    every enabled job succeeds.
@@ -48,7 +50,8 @@ Do these in order. Steps 1, 2 and 5 are repository settings for the owner; no wo
    Until then a failure is visible but does not block merging. Open pull requests need a new CI run
    from a push or a reopen to report the check.
 
-Before setting `MAC_APP_STORE_ENABLED=true`, create `mac-app-store` and restrict it. GitHub creates a
+Before setting `MAC_APP_STORE_ENABLED=true`, create `mac-app-store` and restrict it. Do the same with
+`desktop-release` before `MAC_DOWNLOAD_SIGNING_ENABLED=true`. GitHub creates a
 missing environment, without restrictions, when a job first names it.
 
 ### Approval rules and deployment history

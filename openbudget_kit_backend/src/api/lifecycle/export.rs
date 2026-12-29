@@ -21,8 +21,9 @@
 //! `monthlyAllocations` and `transactions`, each transaction carrying its
 //! `lines`, ordered by date then id. [`BUDGET_SECTIONS`] follow: the books,
 //! contacts, invoices and bills, notices, goals, spending-cut targets, tax
-//! profiles, payee rules, valuations, wallets, bank connection names,
-//! document metadata and the owner's own plans. [`ACCOUNT_SECTIONS`] hold
+//! profiles, payee rules, valuations, wallets, bank connection names and
+//! what each linked bank reported, document metadata and the owner's own
+//! plans. [`ACCOUNT_SECTIONS`] hold
 //! the person's settings and their Money guide conversations, proposals and
 //! usage. A row is an object of the listed columns in camelCase; child rows
 //! name their parent (`journalId`, `invoiceId`, ...). Amounts are integer
@@ -1348,6 +1349,56 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 			("created_at", W),
 		],
 	},
+	// That a Monzo was linked, and how it went: never the client or tokens.
+	Section {
+		key: "monzoConnections",
+		table: "monzo_connection",
+		scope: Scope::Budget,
+		columns: &[("status", T), ("last_synced_at", W), ("created_at", W)],
+	},
+	// The bank accounts seen through those links, and what each bank said
+	// of its transactions, with the row each became.
+	Section {
+		key: "bankAccounts",
+		table: "bank_feed",
+		scope: Scope::Budget,
+		columns: &[
+			("provider", T),
+			("account_id", I),
+			("institution_id", I),
+			("name", T),
+			("kind", T),
+			("currency_code", T),
+			("balance_minor", N),
+			("balance_at", W),
+			("aside_minor", N),
+			("opens_on", W),
+			("state", T),
+			("created_at", W),
+		],
+	},
+	Section {
+		key: "bankTransactions",
+		table: "bank_entry",
+		scope: Scope::Budget,
+		columns: &[
+			("feed_id", I),
+			("transaction_id", I),
+			("external_id", T),
+			("state", T),
+			("reason", T),
+			("date", W),
+			("amount_minor", N),
+			("description", T),
+			("merchant", T),
+			("category", T),
+			("original_amount_minor", N),
+			("original_currency_code", T),
+			("pending", B),
+			("removed", B),
+			("created_at", W),
+		],
+	},
 	// What each stored file is; the files themselves stay out.
 	Section {
 		key: "documents",
@@ -1491,6 +1542,8 @@ pub(crate) const ACCOUNT_SECTIONS: &[Section] = &[
 			("rules_version", T),
 			("created_at", W),
 			("resolved_at", W),
+			("connection_id", T),
+			("app_name", T),
 		],
 	},
 	Section {

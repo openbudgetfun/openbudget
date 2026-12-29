@@ -53,8 +53,10 @@ jobs:
         run: |
           # OpenBudget's only web address is openbudget.fun. The same name under
           # .app is not ours, so nothing may link to it, call it or trust it. The package id com.openbudget.app is not an address, and
-          # release history keeps what it said.
-          if git grep -niIP '(?<!\bcom\.)\bopenbudget\.app\b' -- \
+          # release history keeps what it said. Nor is the Mac app's own folder, when
+          # it is spelled exactly so and stands in a path: after a single slash, or
+          # before /Contents/.
+          if git grep -niIP '(?<!\bcom\.)(?!(?<=[^/]/)(?-i:OpenBudget\.app)\b)(?!(?<!//)(?-i:OpenBudget\.app)/Contents/)\bopenbudget\.app\b' -- \
             ':(top,exclude,literal)CHANGELOG.md' \
             ':(top,exclude,literal)WHATS_NEW.md' \
             ':(top,exclude)docs/release-notes' \
@@ -157,6 +159,7 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MAC_APP_STORE_ENABLED: ${{ vars.MAC_APP_STORE_ENABLED }}
+          MAC_DOWNLOAD_SIGNING_ENABLED: ${{ vars.MAC_DOWNLOAD_SIGNING_ENABLED }}
         run: |
           set -euo pipefail
           die() { printf '::error::Store signing readiness: %s\n' "$*" >&2; exit 1; }
@@ -228,6 +231,9 @@ jobs:
           )
           if [[ $MAC_APP_STORE_ENABLED == true ]]; then
             required+=('Mac App Store signing token present')
+          fi
+          if [[ $MAC_DOWNLOAD_SIGNING_ENABLED == true ]]; then
+            required+=('Mac download signing token present')
           fi
           for name in "${required[@]}"; do
             jq -e --arg name "$name" --arg sha "$base" '
@@ -303,10 +309,13 @@ jobs:
         run: |
           cargo test --locked \
             -p openbudget-money \
+            -p openbudget-mail \
             -p openbudget_messages \
             -p openbudget-api \
             -p openbudget-core \
             -p openbudget-db \
+            -p openbudget-desktop-host \
+            -p openbudget-terminal-setup \
             -p openbudget_kit_shared \
             -p openbudget_kit_app
 
@@ -328,6 +337,9 @@ jobs:
             -p openbudget-intake \
             --features openbudget-intake/live-eval -- --include-ignored
           ./target/debug/intake-eval --validate
+
+      - name: test the command line against the backend
+        run: cargo test --locked -p openbudget-cli
 
       - name: rehearse native history recovery on disposable PostgreSQL
         run: |

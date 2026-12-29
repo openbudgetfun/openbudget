@@ -13,6 +13,11 @@ use openbudget_api::UpdateAccount;
 
 use super::Context;
 use super::table;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field;
+use crate::components::sketch::NumberLook;
+use openbudget_money::Sign;
 use crate::components::balances::budget_amount;
 use crate::components::budget_picker::worth::Read;
 use crate::components::budget_picker::worth::read;
@@ -495,11 +500,11 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 							.class("text-sm")
 							.class(crate::theme::TEXT_INK_2),
 					)
-					.child(super::plaid::entry(ctx).class("self-start"))
-					.child(banks(ctx, draft)),
+					.child(super::bank::entry(ctx).class("self-start")),
 			)
 		}))
 		.children(account.is_none().then(|| calm::section_heading("Or add it by hand")))
+		.children(account.is_none().then(|| banks(ctx, draft)))
 		.child(labeled(
 			"Account name",
 			field("Account name", &current.name)
@@ -673,7 +678,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		let balance = if current.balance.trim().is_empty() {
 			Some(0)
 		} else {
-			openbudget_money::parse_money_input(
+			number_field::amount(
 				&current.balance,
 				openbudget_money::currency_decimals_for_code(&code),
 				true,
@@ -730,12 +735,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 		// The everyday types as picture tiles, always in view; loans,
 		// property and the rest behind one more tap.
 		let tiles = KINDS.map(|(kind, name, _)| {
-			let (icon, hue) = match kind {
-				AccountKind::Checking => (Icon::Accounts, crate::theme::LIME),
-				AccountKind::Savings => (Icon::PiggyBank, crate::theme::MINT),
-				AccountKind::Cash => (Icon::Banknote, crate::theme::SUN),
-				_ => (Icon::Card, crate::theme::SKY),
-			};
+			let (icon, hue) = calm_forms::account_kind_look(kind);
 			calm_forms::choice_tile(name, icon, hue, current.kind == kind).on_press(move || {
 				draft.update(|draft| draft.choose(kind));
 				expanded.set(false);
@@ -781,19 +781,27 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 						draft.update(|draft| draft.currency = value.to_owned())
 					}),
 			))
-			.child(labeled(
-				"Opening balance",
-				field("Opening balance", &current.balance)
-					.placeholder(&format!(
+			.child(
+				NumberField::of(
+					&"opening-balance",
+					Kind::money(&code, Sign::Signed),
+					&current.balance,
+					move |text| draft.update(|draft| draft.balance = text),
+				)
+				.field(
+					"Opening balance",
+					NumberLook::plain(29),
+					&current.balance,
+					&format!(
 						"{}0.00",
 						openbudget_money::currency_for_code(&code)
 							.map(|currency| currency.symbol.to_string())
 							.unwrap_or_default()
-					))
-					.keyboard(calm_forms::amount_keyboard(&code))
-					.unavailable(busy.get().then_some(SAVING))
-					.on_change(move |value| draft.update(|draft| draft.balance = value.to_owned())),
-			))
+					),
+					busy.get().then_some(SAVING),
+					None,
+				),
+			)
 			.child(calm_forms::required_date_picker(
 				calendar,
 				"Opening date",

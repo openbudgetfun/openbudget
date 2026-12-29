@@ -61,6 +61,8 @@ const fn tone(light: u32, dark: u32) -> Tone {
 pub const PAPER: Tone = tone(0xff_fc_f6, 0x1a_15_30);
 /// The sidebar, table heading and group rows.
 pub const MIST: Tone = tone(0xf5_f0_ff, 0x26_1f_46);
+/// A sheet of paper laid on the page, such as a letter.
+pub const SHEET: Tone = tone(0xff_ff_ff, 0x26_1f_46);
 /// Hover and pressed surfaces.
 pub const MIST_2: Tone = tone(0xec_e4_ff, 0x33_2a_5a);
 /// Decorative hairlines between rows and regions.
@@ -550,6 +552,8 @@ pub(crate) fn budget_chrome_css() -> String {
 	let light = palette(":root", Appearance::Light);
 	let device_dark = palette(":root:not([data-lk-appearance=light])", Appearance::Dark);
 	let chosen_dark = palette(":root[data-lk-appearance=dark]", Appearance::Dark);
+	// `field-sizing` makes the guide's message box as tall as its text. It can
+	// go once LeptosKit's web `TextArea` sizes itself, as its native one does.
 	format!(
 		"body{{margin:0;font-family:var(--body)}}{light}@media(prefers-color-scheme:dark){{{device_dark}}}{chosen_dark}
 		 [data-lk-root] :focus-visible:not({DRAWN}),
@@ -575,6 +579,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 [data-testid=jot-toast]:is(:hover,:focus-within){{animation-play-state:paused}}
 		 [data-lk-root] ::placeholder{{color:var(--budget-placeholder);opacity:1;font-weight:400}}
 		 [data-lk-root] textarea{{resize:none}}
+		 [data-testid=guide-composer] textarea{{field-sizing:content}}
 		 [data-testid=plan-month-title]:focus-visible{{outline:none!important;box-shadow:none!important;text-decoration:underline wavy var(--budget-focus) 2px;text-underline-offset:6px}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]){{cursor:not-allowed}}
 		 [data-lk-root] :is(:disabled,[aria-disabled=true]):not([aria-disabled=true] *,button{DRAWN}){{opacity:.85}}
@@ -589,7 +594,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 :is([data-testid=plan-skip],[data-testid=register-skip]):focus{{position:relative!important;width:auto;height:auto;overflow:visible;max-width:max-content}}
 		 [data-testid=register-skip]:not(:focus){{clip-path:inset(50%)}}
 		 [data-testid=plan-drag-token]{{touch-action:none;cursor:grab;user-select:none}}
-		 [data-testid=invite-link],[data-testid=access-token-secret]{{overflow-wrap:anywhere}}
+		 [data-testid=invite-link],[data-testid=access-token-secret],[data-testid=monzo-redirect],[data-testid=your-ai]{{overflow-wrap:anywhere}}
 		 @media(max-width:599px){{
 		   [data-testid=plan-ready]{{container-type:inline-size}}
 		   [data-testid=plan-ready] [data-testid^=money-]{{max-width:100cqi}}
@@ -841,6 +846,16 @@ mod tests {
 					check(&format!("pen on {name}"), hue.pen, surface, 4.5);
 				}
 				check("ink on the wash", INK, hue.wash, 4.5);
+				// Setup puts forms, links and notes straight on a wash, and
+				// a category's strip on its group's.
+				check("ink-2 on the wash", INK_2, hue.wash, 4.5);
+				check("placeholder on the wash", INK_3, hue.wash, 4.5);
+				check("link on the wash", BALLPOINT, hue.wash, 4.5);
+				check("control on the wash", CONTROL, hue.wash, 3.0);
+				check("problem on the wash", OVERSPENT_PEN, hue.wash, 4.5);
+				for other in &CATEGORY_HUES {
+					check("pen on another hue's wash", hue.pen, other.wash, 3.0);
+				}
 				check("pen on its wash", hue.pen, hue.wash, 3.0);
 				check("label on a pen fill", OPENBUDGET.on(hue.pen), hue.pen, 4.5);
 				let (badge, words) = hue.badge();
@@ -1053,6 +1068,48 @@ mod source_tests {
 				line.contains(concat!(".val", "ue(")) && line.contains("get_untracked")
 			})
 			.map(|(location, _)| location)
+			.collect();
+		assert!(offenders.is_empty(), "{offenders:#?}");
+	}
+
+	/// A number is typed into `NumberField`, which works sums out, steps and
+	/// has the app's keypad on a phone. A field drawn or read without it
+	/// fails here, unless it is named below: these hold a name or a code, or
+	/// are not fields at all, so they must not calculate.
+	#[test]
+	fn every_number_is_typed_into_the_number_field() {
+		const LEFT_OUT: [(&str, &str); 6] = [
+			// The one-time code from a sign-in email.
+			("components/entry_form.rs", concat!("Keyboard::", "Number")),
+			// The next invoice's number, which names the invoice.
+			("invoices/view.rs", concat!("Keyboard::", "Number")),
+			// The shared field itself, and the helper that masks amounts.
+			("components/number_field.rs", ""),
+			("services/display.rs", concat!("Keyboard::", "Number")),
+			// Amounts read from a bank's file.
+			("services/import_csv.rs", concat!("parse_money", "_input")),
+			// Words typed into the register's search, some of them amounts.
+			("components/account_register/table.rs", concat!("parse_minor", "_units")),
+		];
+		let marks = [
+			concat!("Keyboard::", "Number"),
+			concat!("Keyboard::", "Decimal"),
+			concat!("amount_", "keyboard("),
+			concat!("parse_money", "_input"),
+			concat!("parse_minor", "_units"),
+		];
+		let offenders: Vec<_> = app_source()
+			.into_iter()
+			.filter(|(location, line)| {
+				let file = location.rsplit_once(':').unwrap().0;
+				let test = file.ends_with("tests.rs") || file.contains("tests/");
+				!test
+					&& marks.iter().any(|mark| line.contains(mark))
+					&& !LEFT_OUT
+						.iter()
+						.any(|(name, mark)| file.ends_with(name) && line.contains(mark))
+			})
+			.map(|(location, line)| format!("{location}: {}", line.trim()))
 			.collect();
 		assert!(offenders.is_empty(), "{offenders:#?}");
 	}

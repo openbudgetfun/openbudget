@@ -1,0 +1,12 @@
+[package]
+name = "openbudget-mail"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Every email OpenBudget sends, laid out without a database or a mail server."
+
+[dependencies]
+leptoskit_email = { workspace = true }
+openbudget-api = { path = "../openbudget-api", default-features = false }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"

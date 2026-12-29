@@ -356,6 +356,71 @@ pub(crate) async fn press(tester: &mut WidgetTester, finder: &Finder) {
 	tester.tap(finder).unwrap();
 }
 
+/// Types `text` over what the number field called `label` holds: into its
+/// text box in a wide window, or on a phone by opening its keypad, typing on
+/// it and pressing Done. A field that is not a number is typed into as it is.
+pub(crate) fn type_into(tester: &mut WidgetTester, label: &str, text: &str) {
+	use leptoskit::native::KeyPress;
+	use leptoskit::native::NativeEvent;
+	use leptoskit::native::NativeKind;
+
+	let field = Finder::label(label);
+	if tester.find(&field).unwrap().kind != NativeKind::Pressable {
+		tester.enter_text(&field, text).unwrap();
+		return;
+	}
+	tester.tap(&field).unwrap();
+	let figure = |tester: &WidgetTester| {
+		let surface = tester.surface();
+		let mut pending: Vec<_> = surface.root().into_iter().collect();
+		let start = format!("{label} ");
+		while let Some(id) = pending.pop() {
+			let props = surface.props(id);
+			if surface.kind(id) == NativeKind::Pressable
+				&& props.aria().role == Some(Role::TextBox)
+				&& props
+					.accessibility_label
+					.as_deref()
+					.is_some_and(|name| name.starts_with(&start))
+			{
+				return id;
+			}
+			pending.extend(surface.children(id).iter().copied());
+		}
+		panic!("no keypad for {label}\n{}", tester.describe());
+	};
+	let mut press = |key: &str| {
+		let id = figure(tester);
+		tester
+			.surface()
+			.dispatch_event(id, &NativeEvent::Key(KeyPress::new(key)));
+		tester.pump();
+	};
+	for _ in 0..40 {
+		press("Backspace");
+	}
+	for key in text.chars().filter(|key| *key != ',') {
+		press(key.encode_utf8(&mut [0; 4]));
+	}
+	tester.tap(&Finder::test_id("keypad-done")).unwrap();
+}
+
+/// What the number field called `label` holds, without its currency: its
+/// text box's value in a wide window, or its figure's on a phone.
+pub(crate) fn number_in(tester: &WidgetTester, label: &str) -> Option<String> {
+	let field = tester.find(&Finder::label(label)).unwrap();
+	if field.kind != leptoskit::native::NativeKind::Pressable {
+		return field.props.value.clone();
+	}
+	let shown = field.props.aria().description.clone()?;
+	let figure: String = shown
+		.chars()
+		.map(|ch| if ch == '−' { '-' } else { ch })
+		.filter(|ch| ch.is_ascii_digit() || matches!(ch, '.' | '-'))
+		.collect();
+	(!figure.is_empty()).then_some(figure)
+}
+
 /// Resizes the window the width model reads as well as the tester's.
 pub(crate) fn resize(tester: &mut WidgetTester, width: f32, height: f32) {
 	crate::navigation::TEST_WIDTH.set(width);

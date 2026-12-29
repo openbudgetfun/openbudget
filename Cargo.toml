@@ -9,9 +9,11 @@ resolver = "2"
 members = [
   "android",
   "crates/agent-views",
+  "crates/cli",
   "crates/desktop-host",
   "crates/gemma",
   "crates/intake",
+  "crates/mail",
   "crates/messages",
   "crates/money",
   "crates/openbudget-api",
@@ -23,6 +25,7 @@ members = [
   "crates/reader-types",
   "crates/scan",
   "crates/site",
+  "crates/terminal-setup",
   "crates/widgets",
   "ios",
   "linux",
@@ -51,6 +54,7 @@ leptoskit_l10n = { version = "0.5.2", default-features = false }
 leptoskit_l10n_codegen = { version = "0.5.2", default-features = false }
 leptoskit_mcp = { version = "0.5.2", default-features = false }
 leptoskit_native = { version = "0.5.2", default-features = false }
+leptoskit_plugin_clipboard = { version = "0.5.2", default-features = false }
 leptoskit_plugin_deep_link = { version = "0.5.2", default-features = false }
 leptoskit_plugin_document_picker = { version = "0.5.2", default-features = false }
 leptoskit_plugin_http = { version = "0.5.2", default-features = false }

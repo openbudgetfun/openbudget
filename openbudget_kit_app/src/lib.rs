@@ -64,12 +64,18 @@ mod test_api;
 mod wallet_tests;
 #[cfg(test)]
 mod what_if_tests;
+#[cfg(test)]
+mod your_ai_tests;
 
 #[cfg(feature = "extension")]
 mod extension;
 
 #[cfg(feature = "extension")]
 leptoskit::extension::entry!(main: extension::main);
+
+/// The release this build is, from `[app].version` in leptoskit.toml. This
+/// crate's own version never moves.
+pub(crate) const VERSION: &str = env!("OPENBUDGET_VERSION");
 
 struct Fnv1a(u64);
 

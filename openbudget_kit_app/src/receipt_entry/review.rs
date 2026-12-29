@@ -1,9 +1,11 @@
+use crate::components::number_field;
+use crate::components::number_field::Kind;
 use chrono::NaiveDate;
 use openbudget_money::MAX_SAFE_MINOR;
+use openbudget_money::Sign;
 use openbudget_money::convert_minor_units;
 use openbudget_money::currency_for_code;
 use openbudget_money::format_minor_units;
-use openbudget_money::parse_minor_units;
 use openbudget_api::ledger::JournalLineInput;
 use openbudget_api::ledger::LedgerAccount;
 use openbudget_api::receipt::ReceiptReview;
@@ -104,10 +106,10 @@ impl Review {
 		}
 		let identity = currency == base;
 		let (rate, base_total) = if identity {
-			("1", total)
+			("1".to_owned(), total)
 		} else {
-			let rate = self.rate.trim();
-			let value = convert_minor_units(total, rate, currency.decimals, base.decimals)
+			let rate = number_field::worked_out(&self.rate, &rate_kind());
+			let value = convert_minor_units(total, &rate, currency.decimals, base.decimals)
 				.filter(|n| *n > 0)
 				.ok_or("Enter the exchange rate in the books’ currency.")?;
 			(rate, value)
@@ -121,7 +123,7 @@ impl Review {
 				currency_code: currency.code.into(),
 				base_debit_minor: if debit { base_total } else { 0 },
 				base_credit_minor: if debit { 0 } else { base_total },
-				fx_rate: rate.into(),
+				fx_rate: rate.as_str().into(),
 				fx_rate_date: None,
 				fx_rate_source: if identity { "identity" } else { "manual" }.into(),
 				tax_code: None,
@@ -184,14 +186,20 @@ pub(super) fn eligible(account: &LedgerAccount, payment: bool) -> bool {
 	}
 }
 
+/// An exchange rate, to more places than any provider quotes.
+pub(super) fn rate_kind() -> Kind {
+	Kind::number(10, Sign::Unsigned, "")
+}
+
 /// Decimal-keyboard separators may be periods or commas. Do not reinterpret
 /// a misplaced separator as thousands grouping and record a different total.
 fn receipt_amount(text: &str, decimals: u8) -> Option<i64> {
 	let text = text.trim();
-	if text.contains(' ') || text.contains('.') && text.contains(',') {
+	if text.contains(' ') && !openbudget_money::is_calculation(text, Sign::Unsigned)
+		|| text.contains('.') && text.contains(',') {
 		return None;
 	}
-	parse_minor_units(&text.replace(',', "."), decimals)
+	number_field::amount(&text.replace(',', "."), decimals, false)
 }
 
 #[cfg(test)]

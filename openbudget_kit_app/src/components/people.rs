@@ -123,7 +123,8 @@ pub(crate) fn join_link(token: &str) -> String {
 	format!("{}/join?invite={token}", app_origin())
 }
 
-fn app_origin() -> String {
+/// This app's own web address, which its server answers at.
+pub(crate) fn app_origin() -> String {
 	#[cfg(test)]
 	return "https://openbudget.test".to_owned();
 	#[cfg(all(not(test), target_arch = "wasm32", feature = "web"))]

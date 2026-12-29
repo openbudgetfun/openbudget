@@ -1,0 +1,107 @@
+name: cli-build
+
+# Builds the self-contained `openbudget` command for every published platform.
+# Pull requests that change it build here with no credentials. `downloads`
+# calls the same jobs for a release and is the only workflow that publishes.
+on:
+  pull_request:
+    paths:
+      - crates/cli/**
+      - crates/money/**
+      - rust-toolchain.toml
+  workflow_call:
+    inputs:
+      sha:
+        description: Authenticated release commit
+        type: string
+      version:
+        description: Release version the command must report
+        type: string
+      except:
+        description: A target the caller already builds, so it is not built twice
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: cli-build-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+          - aarch64-unknown-linux-musl
+          - x86_64-unknown-linux-musl
+          - aarch64-pc-windows-msvc
+          - x86_64-pc-windows-msvc
+        exclude:
+          - target: ${{ inputs.except }}
+    # Not macos-15: GitHub often has none free, and the iOS release needs those.
+    runs-on: >-
+      ${{ fromJSON('{
+        "aarch64-apple-darwin": "macos-26",
+        "x86_64-apple-darwin": "macos-15-intel",
+        "aarch64-unknown-linux-musl": "ubuntu-24.04-arm",
+        "x86_64-unknown-linux-musl": "ubuntu-24.04",
+        "aarch64-pc-windows-msvc": "windows-11-arm",
+        "x86_64-pc-windows-msvc": "windows-2025"
+      }')[matrix.target] }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.target }}
+      # A compiler warning on any platform fails the job.
+      CARGO_BUILD_WARNINGS: deny
+      # The Windows files must not need the Visual C++ runtime installed.
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+
+      # rust-toolchain.toml names the version. Nothing is restored from a
+      # cache, so another run cannot influence a released file.
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$TARGET"
+
+      - name: Install the musl C compiler
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Build
+        run: cargo build --locked --release -p openbudget-cli --bin openbudget --target "$TARGET"
+
+      - name: Check and pack the command
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          version="$EXPECTED_VERSION"
+          if [[ -z $version ]]; then
+            version="$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml | tr -d '\r')"
+          fi
+          program="target/$TARGET/release/openbudget"
+          if [[ $RUNNER_OS == Windows ]]; then program+=.exe; fi
+          bash scripts/pack-command.sh "$program" "$TARGET" "$version" dist
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: openbudget-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
