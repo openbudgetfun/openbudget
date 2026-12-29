@@ -9,15 +9,10 @@ use leptoskit_router::Routable;
 use leptoskit_testing::Finder;
 use leptoskit_testing::Queries;
 use leptoskit_testing::WidgetTester;
-use openbudget_messages::En;
-use openbudget_messages::Messages;
-use openbudget_terminal_setup::Place;
-use openbudget_terminal_setup::System;
 use serde_json::Value;
 use serde_json::json;
 use tokio::task::LocalSet;
 
-use crate::components::terminal_command::host;
 use crate::routes::More;
 use crate::routes::Navigation;
 use crate::routes::Recurring;
@@ -414,6 +409,7 @@ async fn a_phone_reaches_the_screens_its_tab_bar_has_no_room_for() {
 				"Documents",
 				"Recurring",
 				"Money Guide",
+				"Your AI",
 				"Taxes",
 				"Switch budget",
 			] {
@@ -469,190 +465,6 @@ async fn settings_keeps_one_primary_and_fits_at_every_width() {
 			let mut api = Fixture::new().await;
 			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
 			guard(&mut tester, "Settings");
-		})
-		.await;
-}
-
-/// Connected AI apps are read only when their sheet opens, and each one
-/// disconnects by itself.
-#[tokio::test]
-async fn connected_ai_apps_are_listed_and_disconnect_one_at_a_time() {
-	LocalSet::new()
-		.run_until(async {
-			let mut api = Fixture::new().await;
-			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
-			api.quiet().await;
-
-			press(&mut tester, &button("Connected AI apps")).await;
-			let read = api.next().await;
-			assert_eq!(read.path, "agentOAuth/listConnections");
-			assert_eq!(read.token.as_deref(), Some("Bearer test-token"));
-			read.reply(json!([
-				{
-					"id": "grant-1", "kind": "oauth",
-					"name": "Claude", "accessLevel": "propose",
-					"createdAt": "2026-12-04T10:00:00.000Z",
-					"lastUsedAt": "2026-12-04T11:00:00.000Z"
-				},
-				{
-					"id": "token-1", "kind": "token", "name": "Home server",
-					"accessLevel": "read", "createdAt": "2026-12-01T10:00:00.000Z"
-				},
-				{
-					"id": "grant-0", "kind": "oauth", "name": "Old app", "accessLevel": "write",
-					"createdAt": "2026-11-01T10:00:00.000Z",
-					"revokedAt": "2026-11-02T10:00:00.000Z"
-				}
-			]));
-			wait_for(&mut tester, "Suggest changes, signed in").await;
-			tester
-				.find(&Finder::text("Read only, access token"))
-				.unwrap();
-			absent(&tester, &Finder::text("Old app"));
-
-			press(&mut tester, &button("Disconnect Claude")).await;
-			let gone = api.next().await;
-			assert_eq!(gone.path, "agentOAuth/disconnect");
-			assert_eq!(gone.body, json!({"kind": "oauth", "id": "grant-1"}));
-			gone.reply(Value::Null);
-			wait_gone(&mut tester, &button("Disconnect Claude")).await;
-			tester.find(&button("Disconnect Home server")).unwrap();
-
-			press(&mut tester, &button("Disconnect Home server")).await;
-			api.next().await.fail(503, json!({}));
-			wait_for(
-				&mut tester,
-				"Could not disconnect Home server. Check your connection and try again.",
-			)
-			.await;
-			tester.find(&button("Disconnect Home server")).unwrap();
-			api.quiet().await;
-		})
-		.await;
-}
-
-/// A tool that cannot sign in gets a token with a chosen level. Its secret is
-/// on screen once and is gone when the sheet closes.
-#[tokio::test]
-async fn an_access_token_is_created_once_and_shown_once() {
-	LocalSet::new()
-		.run_until(async {
-			let mut api = Fixture::new().await;
-			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
-			press(&mut tester, &button("Connected AI apps")).await;
-			let read = api.next().await;
-			assert_eq!(read.path, "agentOAuth/listConnections");
-			read.reply(json!([]));
-			press(&mut tester, &button(En.access_token_open())).await;
-			wait_for(&mut tester, En.access_token_name_missing()).await;
-			tester
-				.enter_text(&Finder::label(En.access_token_name()), " Home server ")
-				.unwrap();
-			let level = Finder::aria_role(Role::Radio, "Suggest changes");
-			wait_for_widget(&mut tester, &level).await;
-			press(&mut tester, &level).await;
-
-			press(&mut tester, &button(En.access_token_create())).await;
-			let refused = api.next().await;
-			assert_eq!(refused.path, "agentToken/createAccessTokenWithLevel");
-			assert_eq!(refused.body, json!({"name": "Home server", "accessLevel": "propose"}));
-			refused.fail(400, json!({"code": "ValidationException", "message": "A user can have at most 10"}));
-			wait_for(&mut tester, En.access_token_limit()).await;
-
-			press(&mut tester, &button(En.access_token_create())).await;
-			let made = api.next().await;
-			assert_eq!(made.path, "agentToken/createAccessTokenWithLevel");
-			made.reply(json!({
-				"token": "obk_synthetic_secret",
-				"view": {
-					"id": "token-1", "name": "Home server", "tokenPrefix": "obk_synthetic", "canPropose": true,
-					"canWrite": false, "createdAt": "2026-12-22T10:00:00.000Z"
-				}
-			}));
-			wait_for(&mut tester, "obk_synthetic_secret").await;
-			let again = api.next().await;
-			assert_eq!(again.path, "agentOAuth/listConnections");
-			again.reply(json!([{
-				"id": "token-1", "kind": "token", "name": "Home server",
-				"accessLevel": "propose", "createdAt": "2026-12-22T10:00:00.000Z"
-			}]));
-			wait_for(&mut tester, "Suggest changes, access token").await;
-
-			press(&mut tester, &button("Close connected AI apps")).await;
-			wait_gone(&mut tester, &Finder::text("obk_synthetic_secret")).await;
-			press(&mut tester, &button("Connected AI apps")).await;
-			let read = api.next().await;
-			assert_eq!(read.path, "agentOAuth/listConnections");
-			read.reply(json!([]));
-			wait_for_widget(&mut tester, &button(En.access_token_open())).await;
-			absent(&tester, &Finder::text("obk_synthetic_secret"));
-			api.quiet().await;
-		})
-		.await;
-}
-
-/// Opens Connected AI apps in a desktop app that keeps its command at
-/// `command`, or in an app that came with none.
-async fn ai_apps_with_command(api: &mut Fixture, command: Option<(System, &str)>) -> WidgetTester {
-	host::PLACE.set(
-		command.map(|(system, command)| (system, Place::new("/home/sam", command).unwrap())),
-	);
-	let (mut tester, _) = ready(api, 390.0, household()).await;
-	press(&mut tester, &button("Connected AI apps")).await;
-	let read = api.next().await;
-	assert_eq!(read.path, "agentOAuth/listConnections");
-	read.reply(json!([]));
-	wait_for_widget(&mut tester, &button(En.access_token_open())).await;
-	tester
-}
-
-/// A desktop app shows the line that sets its command up, copies exactly
-/// that line, and says so when the clipboard refuses.
-#[tokio::test]
-async fn a_desktop_app_offers_the_line_for_its_command() {
-	LocalSet::new()
-		.run_until(async {
-			let line = "mkdir -p ~/.local/bin && \
-				ln -sf /opt/openbudget/bin/openbudget ~/.local/bin/openbudget";
-			let mut api = Fixture::new().await;
-			let command = (System::Linux, "/opt/openbudget/bin/openbudget");
-			let mut tester = ai_apps_with_command(&mut api, Some(command)).await;
-			wait_for(&mut tester, En.terminal_command_title()).await;
-			tester.find(&Finder::text(line)).unwrap();
-			tester
-				.find(&Finder::text(En.terminal_command_paste_linux()))
-				.unwrap();
-
-			host::CLIPBOARD.set(None);
-			press(&mut tester, &button(En.terminal_command_copy())).await;
-			wait_for(&mut tester, En.terminal_command_copy_failed()).await;
-
-			host::CLIPBOARD.set(Some(String::new()));
-			press(&mut tester, &button(En.terminal_command_copy())).await;
-			wait_for(&mut tester, En.terminal_command_copied()).await;
-			assert_eq!(host::CLIPBOARD.take().as_deref(), Some(line));
-			absent(&tester, &Finder::text(En.terminal_command_copy_failed()));
-			api.quiet().await;
-		})
-		.await;
-}
-
-/// A Mac app outside Applications says to move it, and an app with no
-/// command says nothing about one.
-#[tokio::test]
-async fn the_line_waits_for_a_place_that_lasts_and_needs_a_command() {
-	LocalSet::new()
-		.run_until(async {
-			let mut api = Fixture::new().await;
-			let command = "/Volumes/OpenBudget/OpenBudget.app/Contents/Helpers/openbudget";
-			let mut tester =
-				ai_apps_with_command(&mut api, Some((System::MacOs, command))).await;
-			wait_for(&mut tester, En.terminal_command_move()).await;
-			absent(&tester, &button(En.terminal_command_copy()));
-
-			let mut api = Fixture::new().await;
-			let tester = ai_apps_with_command(&mut api, None).await;
-			absent(&tester, &Finder::text(En.terminal_command_title()));
 		})
 		.await;
 }

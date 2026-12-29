@@ -24,7 +24,6 @@ use openbudget_api::ServerException;
 use openbudget_api::UpdateEntity;
 
 use crate::components::account_register::REGISTER_SHORTCUTS;
-use crate::components::ai_connections;
 use crate::components::people;
 use crate::components::plans;
 use crate::components::private_mode;
@@ -63,6 +62,7 @@ use crate::routes::Route as AppRoute;
 use crate::routes::Rules;
 use crate::routes::Tax;
 use crate::routes::WhatIf;
+use crate::routes::YourAi;
 use crate::services::appearance;
 use crate::services::session::Session;
 use crate::services::session::SessionError;
@@ -687,6 +687,11 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 							navigation,
 							"Money Guide",
 							Assistant { entity_id: id() },
+						))
+						.child(navigation_row(
+							navigation,
+							En.your_ai_title(),
+							YourAi::new(id()),
 						))
 						.child(navigation_row(navigation, "Taxes", Tax { entity_id: id() }))
 						.children(
@@ -1380,7 +1385,6 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	});
 
 	let notes_open = remember_keyed(&(key.clone(), "release-notes"), || false);
-	let ai_apps = remember_keyed(&(key.clone(), "ai-apps"), || false);
 	let people_open = remember_keyed(&(key.clone(), "people"), || false);
 	let private_open = remember_keyed(&(key.clone(), "private-mode"), || false);
 
@@ -1408,7 +1412,6 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 						.class("min-w-0 gap-8 min-[1024px]:w-[22rem] min-[1024px]:shrink-0")
 						.child(appearance_choice())
 						.children(keyboard)
-						.child(ai_connections::section(ai_apps))
 						.child(account(navigation, &session, &route.entity_id))
 						.child(private_mode::section(private_open))
 						.child(plans::section(navigation, &route.entity_id))
@@ -1434,11 +1437,6 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 		.child(page)
 		.children(notes_open.get().then(|| crate::services::display::sheet(notes_open)))
 		.children(screen.shortcuts.get().then(|| shortcuts_sheet(&screen)))
-		.children(
-			ai_apps
-				.get()
-				.then(|| ai_connections::sheet(&session, ai_apps)),
-		)
 		.children(
 			private_open
 				.get()

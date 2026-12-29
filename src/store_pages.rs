@@ -464,7 +464,7 @@ fn privacy() -> (String, Vec<Section>) {
 				li("See and check your data: view it in the app, or email us to ask for a copy."),
 				li("Correct it: edit or delete entries in your budgets at any time."),
 				li(
-					"Disconnect AI apps: open your budget, go to More, then AI apps and Connected AI apps, and choose Disconnect.",
+					"Disconnect AI apps: open your budget, go to Your AI (under More on a phone), and choose Tear up on the app’s letter.",
 				),
 				li(format!(
 					"Ask about deletion: email {} from the address on your account. See {} for what to include.",
@@ -561,7 +561,7 @@ fn support() -> (String, Vec<Section>) {
 			"Connected AI apps",
 			&[
 				p(
-					"To see or disconnect an AI app such as Claude, ChatGPT or Gemini, open your budget, go to More, then AI apps and Connected AI apps, and choose Disconnect.",
+					"To see or disconnect an AI app such as Claude, ChatGPT or Gemini, open your budget and go to Your AI (under More on a phone). Each app has a letter. Choose Tear up on a letter to disconnect that app.",
 				),
 				p(
 					"Disconnecting stops that app from using OpenBudgetFun. Each app can do only what you allowed when you connected it.",
@@ -737,7 +737,7 @@ fn delete_account() -> (String, Vec<Section>) {
 						"If deletion goes ahead, it cannot be undone. If you want a copy of your data, ask us before you confirm anything.",
 					),
 					li(
-						"If you connect AI apps, you can disconnect them yourself: open your budget, go to More, then AI apps and Connected AI apps, and choose Disconnect. Tell us in your deletion request if you want connected AI apps included.",
+						"If you connect AI apps, you can disconnect them yourself: open your budget, go to Your AI (under More on a phone), and choose Tear up on the app’s letter. Tell us in your deletion request if you want connected AI apps included.",
 					),
 				]),
 				p(format!(

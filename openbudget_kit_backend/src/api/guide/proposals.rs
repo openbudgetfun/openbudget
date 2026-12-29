@@ -33,8 +33,6 @@ use crate::api::state::transaction_line_with_header;
 pub const PENDING: &str = "pending";
 pub const APPLIED: &str = "applied";
 pub const DISMISSED: &str = "dismissed";
-/// The most of an app's name a proposal keeps, in characters.
-const MAX_APP_NAME_CHARS: usize = 80;
 
 fn already_resolved() -> ApiError {
 	ApiError::validation("This proposal has already been resolved.")
@@ -67,8 +65,6 @@ pub async fn create(
 				Some(name) => Some(name),
 				None => agent_oauth::app_name(state, &app.connection_id).await?,
 			};
-			// An app may register a longer name.
-			let name = name.map(|name| name.trim().chars().take(MAX_APP_NAME_CHARS).collect::<String>());
 			(Some(app.connection_id), name)
 		}
 		None => (None, None),

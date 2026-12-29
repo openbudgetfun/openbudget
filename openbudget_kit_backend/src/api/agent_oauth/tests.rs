@@ -1525,4 +1525,17 @@ async fn view_label_body() {
 	let (status, view) = world.rpc("/agentView/get", json!({"viewId": shown["viewId"]})).await;
 	assert_eq!(status, StatusCode::OK, "{view}");
 	assert_eq!(view["appName"], "Claude", "{view}");
+
+	// An app chooses its own name, so the longest it may register is cut.
+	let (_, access, _) = world.connect(&"n".repeat(100), "read", None).await;
+	let (result, text) = world
+		.outcome(
+			&access,
+			"show_view",
+			json!({"entityId": world.home.to_string(), "title": "December", "document": "# December"}),
+		)
+		.await;
+	let shown = result.unwrap_or_else(|message| panic!("{message} {text}"));
+	let (_, view) = world.rpc("/agentView/get", json!({"viewId": shown["viewId"]})).await;
+	assert_eq!(view["appName"], "n".repeat(80), "{view}");
 }

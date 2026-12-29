@@ -360,7 +360,7 @@ fn logout(store: &Store, http: &Http, as_json: bool) -> Result<()> {
 			false,
 			format!(
 				"This computer has forgotten your access token for {name}. The token still works until you \
-				 revoke it in OpenBudget under More → Connected AI apps."
+				 tear up its letter in OpenBudget under Your AI."
 			),
 		),
 		SignedOut::OnlyHere(error) => {
@@ -372,7 +372,7 @@ fn logout(store: &Store, http: &Http, as_json: bool) -> Result<()> {
 				),
 			)
 			.next(
-				"Disconnect \"OpenBudget command line\" in OpenBudget under More → Connected AI apps.",
+				"Disconnect \"OpenBudget command line\" in OpenBudget under Your AI.",
 			));
 		}
 	};

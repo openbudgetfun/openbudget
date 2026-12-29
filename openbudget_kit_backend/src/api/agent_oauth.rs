@@ -1098,6 +1098,10 @@ pub async fn record_use(state: &BackendState, caller: &OAuthCaller, now: DateTim
 	Ok(())
 }
 
+/// How much of an app's name is kept beside what the app made, in characters.
+/// An app may register a longer one.
+const MAX_APP_NAME_CHARS: usize = 80;
+
 /// All that is read of a registered app to name it. `public` refuses to compile
 /// if this ever names a secret column, such as the app's hashed secret.
 #[derive(leptoskit_db::Shape)]
@@ -1107,7 +1111,8 @@ struct AppName {
 }
 
 /// The name the app `client_id` registered with. The app chose it, so it
-/// says what the app calls itself and proves nothing about who made it.
+/// says what the app calls itself and proves nothing about who made it. A long
+/// one is cut.
 ///
 /// Only the account that registered an app may read its row, and an app that
 /// registers itself has none, so a plain read finds nothing. This one bypasses
@@ -1127,7 +1132,7 @@ pub(crate) async fn app_name(
 		.shape::<AppName>()
 		.first(&state.db.system("openbudget-connected-app-name"))
 		.await?
-		.map(|client| client.name))
+		.map(|client| client.name.trim().chars().take(MAX_APP_NAME_CHARS).collect()))
 }
 
 // Helpers --------------------------------------------------------------------

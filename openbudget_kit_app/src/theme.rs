@@ -61,6 +61,8 @@ const fn tone(light: u32, dark: u32) -> Tone {
 pub const PAPER: Tone = tone(0xff_fc_f6, 0x1a_15_30);
 /// The sidebar, table heading and group rows.
 pub const MIST: Tone = tone(0xf5_f0_ff, 0x26_1f_46);
+/// A sheet of paper laid on the page, such as a letter.
+pub const SHEET: Tone = tone(0xff_ff_ff, 0x26_1f_46);
 /// Hover and pressed surfaces.
 pub const MIST_2: Tone = tone(0xec_e4_ff, 0x33_2a_5a);
 /// Decorative hairlines between rows and regions.
@@ -592,7 +594,7 @@ pub(crate) fn budget_chrome_css() -> String {
 		 :is([data-testid=plan-skip],[data-testid=register-skip]):focus{{position:relative!important;width:auto;height:auto;overflow:visible;max-width:max-content}}
 		 [data-testid=register-skip]:not(:focus){{clip-path:inset(50%)}}
 		 [data-testid=plan-drag-token]{{touch-action:none;cursor:grab;user-select:none}}
-		 [data-testid=invite-link],[data-testid=access-token-secret],[data-testid=monzo-redirect]{{overflow-wrap:anywhere}}
+		 [data-testid=invite-link],[data-testid=access-token-secret],[data-testid=monzo-redirect],[data-testid=your-ai]{{overflow-wrap:anywhere}}
 		 @media(max-width:599px){{
 		   [data-testid=plan-ready]{{container-type:inline-size}}
 		   [data-testid=plan-ready] [data-testid^=money-]{{max-width:100cqi}}
