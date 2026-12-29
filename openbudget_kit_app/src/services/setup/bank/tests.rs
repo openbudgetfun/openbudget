@@ -175,17 +175,12 @@ fn address(navigation: &Navigation) -> String {
 async fn the_offer_is_hidden_when_the_country_or_server_has_no_linking() {
 	LocalSet::new()
 		.run_until(async {
-			for (country, answer) in [
-				("GB", Some(false)),
-				("NG", Some(false)),
-				("GB", None),
-			] {
+			for (country, answer) in [("GB", Some(false)), ("NG", Some(false)), ("GB", None)] {
 				let mut api = Fixture::new().await;
 				let mut draft = SetupDraft::new("GBP", Some(country), None, None);
 				draft.first_run = true;
 				api.session.setup().start(draft);
-				let (mut tester, navigation) =
-					mount(api.session.clone(), Create::at(Step::Money));
+				let (mut tester, navigation) = mount(api.session.clone(), Create::at(Step::Money));
 				resize(&mut tester, 390.0, 2200.0);
 				let request = api
 					.expect(
@@ -209,10 +204,7 @@ async fn the_offer_is_hidden_when_the_country_or_server_has_no_linking() {
 				tester.find(&button("Back to budget")).unwrap();
 				press(&mut tester, &button(SKIP)).await;
 				tester.pump();
-				assert_eq!(
-					address(&navigation),
-					"/entities/create?step=categories"
-				);
+				assert_eq!(address(&navigation), "/entities/create?step=categories");
 			}
 		})
 		.await;
@@ -236,7 +228,14 @@ async fn a_linked_bank_stands_in_for_the_typed_account() {
 			resize(&mut tester, 390.0, 2200.0);
 			let kept = trip::TEST_STORAGE.with_borrow(Clone::clone).unwrap();
 			assert!(!kept.contains("opaque") && !kept.contains("test-token"));
-			assert!(!api.session.setup().draft_untracked().unwrap().progress.started);
+			assert!(
+				!api.session
+					.setup()
+					.draft_untracked()
+					.unwrap()
+					.progress
+					.started
+			);
 
 			come_back(&mut tester, &navigation);
 			let request = completing(&mut api, "opaque").await;
@@ -278,18 +277,22 @@ async fn a_second_bank_lists_only_its_own_accounts() {
 			make_the_budget(&mut api).await;
 			open_the_bank(&mut api, &mut tester, "first").await;
 			come_back(&mut tester, &navigation);
-			completing(&mut api, "first")
-				.await
-				.reply(connection("bank-1", "Example Bank", "synced"));
+			completing(&mut api, "first").await.reply(connection(
+				"bank-1",
+				"Example Bank",
+				"synced",
+			));
 			listing(&mut api, "account/list").await.reply(accounts());
 			wait_for(&mut tester, "Example Bank").await;
 
 			press(&mut tester, &button(En.setup_bank_another())).await;
 			open_the_bank(&mut api, &mut tester, "second").await;
 			come_back(&mut tester, &navigation);
-			completing(&mut api, "second")
-				.await
-				.reply(connection("bank-2", "Other Bank", "synced"));
+			completing(&mut api, "second").await.reply(connection(
+				"bank-2",
+				"Other Bank",
+				"synced",
+			));
 			let mut all = accounts();
 			all.as_array_mut()
 				.unwrap()
@@ -462,9 +465,11 @@ async fn trying_again_uses_the_same_budget() {
 			press(&mut tester, &button(En.setup_bank_link())).await;
 			open_the_bank(&mut api, &mut tester, "second").await;
 			come_back(&mut tester, &navigation);
-			completing(&mut api, "second")
-				.await
-				.reply(connection("bank-1", "Example Bank", "synced"));
+			completing(&mut api, "second").await.reply(connection(
+				"bank-1",
+				"Example Bank",
+				"synced",
+			));
 			listing(&mut api, "account/list").await.reply(accounts());
 			wait_for(&mut tester, "Example Bank").await;
 			api.quiet().await;
@@ -501,9 +506,11 @@ async fn finishing_by_hand_keeps_the_link_until_the_bank_is_done() {
 			wait_for(&mut tester, En.setup_bank_unfinished()).await;
 
 			press(&mut tester, &button(En.plaid_finish())).await;
-			completing(&mut api, "opaque")
-				.await
-				.reply(connection("bank-1", "Example Bank", "synced"));
+			completing(&mut api, "opaque").await.reply(connection(
+				"bank-1",
+				"Example Bank",
+				"synced",
+			));
 			listing(&mut api, "account/list").await.reply(accounts());
 			wait_for(&mut tester, "Example Bank").await;
 			api.quiet().await;
@@ -670,7 +677,11 @@ async fn an_unusable_first_step_is_fixed_before_anything_is_made() {
 			press(&mut tester, &button(En.setup_bank_link())).await;
 			tester.pump();
 			assert_eq!(address(&navigation), "/entities/create");
-			wait_for(&mut tester, "Give the budget a name, for example Household.").await;
+			wait_for(
+				&mut tester,
+				"Give the budget a name, for example Household.",
+			)
+			.await;
 			api.quiet().await;
 		})
 		.await;

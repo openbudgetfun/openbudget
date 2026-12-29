@@ -978,10 +978,14 @@ fn create_category(
 }
 
 fn create_budget(name: &str) -> (&'static str, Value, &'static str, Value) {
+	create_budget_in(name, "GBP")
+}
+
+fn create_budget_in(name: &str, currency: &str) -> (&'static str, Value, &'static str, Value) {
 	ok(
 		"entity/create",
 		json!({
-			"name":name, "kind":"individual", "countryCode":"GB", "baseCurrencyCode":"GBP",
+			"name":name, "kind":"individual", "countryCode":"GB", "baseCurrencyCode":currency,
 			"timeZone":"Europe/London", "fiscalYearEndMonth":4, "fiscalYearEndDay":5,
 			"linkedPersonalEntityId":null
 		}),
@@ -1091,19 +1095,32 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 					"British Pound (GBP), selected",
 				))
 				.unwrap();
+			// The option shows its symbol; its spoken name stays the full name.
+			tester.get_by_text("GBP (£)").unwrap();
+			tester.get_by_text("CAD (CA$)").unwrap();
+			tester
+				.get_by_text("Your totals show in this currency. Each account can have its own.")
+				.unwrap();
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
 			tester
 				.get(&Finder::aria_role(Role::Heading, "Your money today"))
 				.unwrap();
 			every_width(&mut tester, "setup: your money today");
+			tall_phone(&mut tester);
 
 			// The balance is typed on the app keypad on a phone, and a missing
-			// one is named beside it.
+			// one is named above it, where a phone still shows it.
 			tester.tap(&button("Continue")).unwrap();
-			tester
+			let problem = tester
 				.get_by_text("Type the balance, for example 2400.")
-				.unwrap();
+				.unwrap()
+				.frame;
+			let keypad = tester
+				.get(&Finder::test_id("setup-balance-pad"))
+				.unwrap()
+				.frame;
+			assert!(problem.y < keypad.y, "{problem:?} {keypad:?}");
 			assert_eq!(
 				navigation.current().href().as_str(),
 				"/entities/create?step=money"
@@ -1141,6 +1158,159 @@ async fn first_run_sets_up_a_budget_with_an_account_and_categories() {
 				.unwrap();
 			wait_for_goals(&mut tester, &navigation).await;
 			assert!(!navigation.back(), "setup is not a step back from Goals");
+		})
+		.await;
+
+	server.join().unwrap();
+}
+
+/// A phone tall enough for the whole money step, which scrolls on a shorter
+/// one: its keypad and Skip are under the currencies.
+fn tall_phone(tester: &mut WidgetTester) {
+	crate::test_api::resize(tester, 390.0, 1700.0);
+}
+
+/// The basics, made in order once the budget and any account are.
+fn basics_requests() -> Vec<(&'static str, Value, &'static str, Value)> {
+	vec![
+		create_group("Bills", "bills"),
+		create_category("bills", "Rent", "rent"),
+		create_category("bills", "Bills", "bill"),
+		create_group("Everyday", "everyday"),
+		create_category("everyday", "Food", "food"),
+		create_category("everyday", "Transport", "transport"),
+		create_category("everyday", "Fun", "fun"),
+		create_group("Saving", "saving"),
+		create_category("saving", "Rainy day fund", "rainy"),
+	]
+}
+
+fn create_dollar_account() -> (&'static str, Value, &'static str, Value) {
+	let mut bank = account("bank", "home", "Current account", "USD");
+	bank["sortOrder"] = json!(0);
+	bank["createdAt"] = json!("now");
+	bank["updatedAt"] = json!("now");
+	ok(
+		"account/create",
+		json!({
+			"entityId":"home", "name":"Current account", "kind":"checking",
+			"currencyCode":"USD", "balanceSource":"transactions", "onBudget":true,
+			"openingBalanceMinor":240_050, "openingDate":null, "institutionId":null, "note":null
+		}),
+		bank,
+	)
+}
+
+/// Signs in for the first time and goes on to the money step, keeping the
+/// main currency `main`.
+async fn first_run_to_money(
+	navigation: &Navigation,
+	session: session::Session,
+	main: Option<&str>,
+) -> WidgetTester {
+	let mut tester = mount(navigation.clone(), session);
+	log_in(&mut tester);
+	wait_for(&mut tester, &button("Continue")).await;
+	if let Some(main) = main {
+		tester.tap(&Finder::aria_role(Role::Radio, main)).unwrap();
+	}
+	tester.tap(&button("Continue")).unwrap();
+	wait_for_address(&mut tester, navigation, "/entities/create?step=money").await;
+	tall_phone(&mut tester);
+	tester
+}
+
+async fn make_the_basics(tester: &mut WidgetTester, navigation: &Navigation) {
+	wait_for_address(tester, navigation, "/entities/create?step=categories").await;
+	tester
+		.tap(&Finder::aria_role(Role::Radio, "Just the basics"))
+		.unwrap();
+	tester
+		.tap(&button("Create budget with 6 categories"))
+		.unwrap();
+}
+
+/// Chooses dollars for the account and types its balance.
+fn dollars(tester: &mut WidgetTester) {
+	tester
+		.tap(&Finder::aria_role(Role::Radio, "US Dollar (USD)"))
+		.unwrap();
+	tester
+		.get_by_text("Your totals still show in GBP (£).")
+		.unwrap();
+	for key in ["2", "4", "0", "0", "Decimal point", "5"] {
+		tester.tap(&button(key)).unwrap();
+	}
+	tester
+		.get(&Finder::label("Balance right now $2400.5"))
+		.unwrap();
+	tester.tap(&button("Continue")).unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn first_run_makes_a_dollar_account_in_a_pound_budget_once_there_is_a_rate() {
+	let mut requests = vec![
+		login_request(),
+		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
+		create_budget("Household"),
+		// The server makes nothing without a rate, rather than a wrong total.
+		(
+			"account/create",
+			create_dollar_account().1,
+			"400 Bad Request",
+			json!({"code":"FxRateUnavailableException", "message":"Exchange rate not available"}),
+		),
+		create_dollar_account(),
+	];
+	requests.extend(basics_requests());
+	let (session, server) = fixture(requests);
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = Navigation::new(Route::Login);
+			let mut tester = first_run_to_money(&navigation, session, None).await;
+			dollars(&mut tester);
+			make_the_basics(&mut tester, &navigation).await;
+			wait_for(
+				&mut tester,
+				&Finder::text(
+					"There is no exchange rate from USD to GBP yet, so the account Current account was \
+					 not made. Try again in a few minutes. Everything ticked is saved, and nothing you \
+					 typed is lost.",
+				),
+			)
+			.await;
+			tester.tap(&button("Create the rest")).unwrap();
+			wait_for_goals(&mut tester, &navigation).await;
+		})
+		.await;
+
+	server.join().unwrap();
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn first_run_skipping_the_account_makes_the_budget_in_its_main_currency() {
+	let mut requests = vec![
+		login_request(),
+		ok("entity/list", json!({"includeArchived":null}), json!([])),
+		no_bank_linking(),
+		create_budget_in("Household", "EUR"),
+	];
+	requests.extend(basics_requests());
+	let (session, server) = fixture(requests);
+
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let navigation = Navigation::new(Route::Login);
+			let mut tester = first_run_to_money(&navigation, session, Some("Euro (EUR)")).await;
+			// A currency chosen for an account that is then skipped is not used.
+			tester
+				.tap(&Finder::aria_role(Role::Radio, "US Dollar (USD)"))
+				.unwrap();
+			tester.tap(&button("Skip, add accounts later")).unwrap();
+			make_the_basics(&mut tester, &navigation).await;
+			wait_for_goals(&mut tester, &navigation).await;
 		})
 		.await;
 
@@ -1196,6 +1366,7 @@ async fn first_run_stops_at_a_failure_and_creates_only_the_rest() {
 			wait_for(&mut tester, &button("Continue")).await;
 			tester.tap(&button("Continue")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=money").await;
+			tall_phone(&mut tester);
 			tester.tap(&button("Skip, add accounts later")).unwrap();
 			wait_for_address(&mut tester, &navigation, "/entities/create?step=categories").await;
 			tester

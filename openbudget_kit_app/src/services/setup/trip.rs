@@ -47,8 +47,7 @@ pub(crate) fn take(session: &Session) -> Option<SetupDraft> {
 	let saved = read()?;
 	forget();
 	let saved: Value = serde_json::from_str(&saved).ok()?;
-	if saved["version"].as_i64() != Some(VERSION) || saved["user"].as_str() != Some(user.as_str())
-	{
+	if saved["version"].as_i64() != Some(VERSION) || saved["user"].as_str() != Some(user.as_str()) {
 		return None;
 	}
 	decode(&saved["draft"])
@@ -159,6 +158,7 @@ fn encode(draft: &SetupDraft) -> Value {
 		"yearEnd": draft.year_end,
 		"accountName": draft.account_name,
 		"accountKind": draft.account_kind,
+		"accountCurrency": draft.account_currency,
 		"balance": draft.balance,
 		"skipAccount": draft.skip_account,
 		"starter": starter_word(draft.starter),
@@ -192,12 +192,21 @@ fn encode(draft: &SetupDraft) -> Value {
 			"knownEntities": progress.known_entities,
 			"started": progress.started,
 			"failed": progress.failed.map(|(create, lost)| json!([create_value(create), lost])),
+			"noRate": progress.no_rate,
 		},
 	})
 }
 
 fn text(value: &Value, name: &str) -> Option<String> {
 	value.get(name)?.as_str().map(str::to_owned)
+}
+
+/// Text that may be absent: the outer `None` is a value that is not text.
+fn optional(value: &Value, name: &str) -> Option<Option<String>> {
+	match value.get(name)? {
+		Value::Null => Some(None),
+		text => Some(Some(text.as_str()?.to_owned())),
+	}
 }
 
 fn flag(value: &Value, name: &str) -> Option<bool> {
@@ -236,10 +245,7 @@ fn decode(value: &Value) -> Option<SetupDraft> {
 		.map(|bank| {
 			Some(LinkedBank {
 				connection: text(bank, "connection")?,
-				name: match bank.get("name")? {
-					Value::Null => None,
-					name => Some(name.as_str()?.to_owned()),
-				},
+				name: optional(bank, "name")?,
 				accounts: list(bank, "accounts")?
 					.iter()
 					.map(|account| {
@@ -260,16 +266,16 @@ fn decode(value: &Value) -> Option<SetupDraft> {
 		Some((index_at(parts.first()?)?, index_at(parts.get(1)?)?))
 	};
 	let progress = Progress {
-		entity_id: match saved.get("entityId")? {
-			Value::Null => None,
-			id => Some(id.as_str()?.to_owned()),
-		},
+		entity_id: optional(saved, "entityId")?,
 		account: flag(saved, "account")?,
 		groups: list(saved, "groups")?
 			.iter()
 			.map(|item| {
 				let parts = item.as_array()?;
-				Some((index_at(parts.first()?)?, parts.get(1)?.as_str()?.to_owned()))
+				Some((
+					index_at(parts.first()?)?,
+					parts.get(1)?.as_str()?.to_owned(),
+				))
 			})
 			.collect::<Option<_>>()?,
 		categories: list(saved, "categories")?
@@ -289,6 +295,7 @@ fn decode(value: &Value) -> Option<SetupDraft> {
 			Value::Null => None,
 			failed => Some((create(failed.get(0)?)?, failed.get(1)?.as_bool()?)),
 		},
+		no_rate: flag(saved, "noRate")?,
 	};
 	let draft = SetupDraft {
 		name: text(value, "name")?,
@@ -296,13 +303,11 @@ fn decode(value: &Value) -> Option<SetupDraft> {
 		currency: text(value, "currency")?,
 		country: text(value, "country")?,
 		zone: text(value, "zone")?,
-		year_end: match value.get("yearEnd")? {
-			Value::Null => None,
-			end => Some(end.as_str()?.to_owned()),
-		},
+		year_end: optional(value, "yearEnd")?,
 		account_name: text(value, "accountName")?,
 		account_kind: serde_json::from_value::<AccountKind>(value.get("accountKind")?.clone())
 			.ok()?,
+		account_currency: optional(value, "accountCurrency")?,
 		balance: text(value, "balance")?,
 		skip_account: flag(value, "skipAccount")?,
 		starter: starter(value.get("starter")?.as_str()?)?,
@@ -334,13 +339,11 @@ impl SetupDraft {
 				.goals
 				.iter()
 				.all(|(index, item)| category(*index, *item))
-			&& progress.failed.is_none_or(|(failed, _)| {
-				match failed {
-					Create::Budget | Create::Account => true,
-					Create::Group(index) => group(index),
-					Create::Category(index, item) | Create::Target(index, item) => {
-						category(index, item)
-					}
+			&& progress.failed.is_none_or(|(failed, _)| match failed {
+				Create::Budget | Create::Account => true,
+				Create::Group(index) => group(index),
+				Create::Category(index, item) | Create::Target(index, item) => {
+					category(index, item)
 				}
 			})
 	}
@@ -349,6 +352,7 @@ impl SetupDraft {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use crate::services::setup::CurrencyOf;
 	use crate::test_api::Fixture;
 	use crate::test_api::credentials;
 
@@ -358,6 +362,7 @@ mod tests {
 		draft.kind = EntityKind::SoleTrader;
 		draft.year_end = Some("04-05".into());
 		draft.account_kind = AccountKind::Savings;
+		draft.set_currency(CurrencyOf::Account, "USD".into());
 		draft.balance = "-12.50".into();
 		draft.groups[0].categories[1].keep = false;
 		draft.groups[0].categories[0].target = "900".into();
@@ -456,6 +461,10 @@ mod tests {
 		let mut other = credentials("other-token");
 		other.auth_user_id = "someone-else".into();
 		api.session.sign_in(other);
-		assert_eq!(read(), None, "another account signing in signs the first out");
+		assert_eq!(
+			read(),
+			None,
+			"another account signing in signs the first out"
+		);
 	}
 }
