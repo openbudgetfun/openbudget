@@ -7,7 +7,6 @@ use openbudget_api::BankCheck;
 use openbudget_api::BankGap;
 use openbudget_api::BankGapKind as Kind;
 use openbudget_db::HISTORY;
-use serde_json::json;
 
 use super::matching::POSSIBLE;
 use super::review::iso;
@@ -215,9 +214,4 @@ fn gaps(
 		);
 	}
 	gaps
-}
-
-/// The check, as the app reads it.
-pub(super) fn wire(check: &BankCheck) -> Value {
-	json!(check)
 }

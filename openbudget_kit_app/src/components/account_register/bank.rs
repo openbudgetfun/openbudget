@@ -44,7 +44,6 @@ use crate::services::tasks;
 use crate::theme::TEXT_INK_2;
 
 const MONZO: &str = "monzo";
-const PLAID: &str = "plaid";
 
 /// The sheets of this module, as the address names them.
 pub(super) const DETAILS: &str = "bank";

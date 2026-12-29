@@ -318,7 +318,7 @@ fn copy(setup: RwSignal<Setup>, state: &Setup, address: &str) -> Option<Element>
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
 	{
-		let _ = (setup, state, address);
+		let _ = (setup, state.copied, address);
 		None
 	}
 }
