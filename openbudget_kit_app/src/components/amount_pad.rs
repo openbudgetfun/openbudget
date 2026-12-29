@@ -299,8 +299,10 @@ pub(crate) struct AmountPad<'a> {
 	/// The figure's id, for a sheet's initial focus.
 	pub(crate) id: Option<&'a str>,
 	pub(crate) focus: Option<FocusRequest>,
-	/// What the sum comes to, or why it cannot be worked out.
-	pub(crate) note: Element,
+	/// What the sum comes to, in one line.
+	pub(crate) result: Option<Element>,
+	/// Why the sum cannot be worked out.
+	pub(crate) problem: Option<Element>,
 }
 
 impl AmountPad<'_> {
@@ -336,6 +338,10 @@ impl AmountPad<'_> {
 					.class(figure_size(&shown))
 					.class(tone_class("text", if empty { INK_3 } else { INK })),
 			)
+			// The result has its line inside the figure's own height, also
+			// while there is none: the keypad takes no more of a phone's
+			// screen for it, and the keys hold still under a thumb.
+			.child(View().class("h-4").children(self.result))
 			.child(
 				View()
 					.aria_hidden(true)
@@ -383,7 +389,7 @@ impl AmountPad<'_> {
 		});
 		let point = places(self.text, self.decimals) > 0;
 		View()
-			.class("gap-1")
+			.class("gap-3")
 			.child(
 				View()
 					.class("flex-row items-end gap-2")
@@ -391,7 +397,7 @@ impl AmountPad<'_> {
 					.children(sign)
 					.children(done.map(|done| done_key(done).class("shrink-0 px-3"))),
 			)
-			.child(self.note)
+			.children(self.problem)
 			.child(keys(point, true, &on_key).test_id("amount-keypad"))
 	}
 }

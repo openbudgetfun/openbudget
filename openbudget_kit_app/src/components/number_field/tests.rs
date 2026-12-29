@@ -60,7 +60,8 @@ impl Form {
 				let (field, log, kind) = (field.clone(), log.clone(), kind.clone());
 				move || {
 					if field.settle() {
-						log.lock().unwrap().push(kind.value(&text.get_untracked(), 0));
+						let typed = text.get_untracked();
+						log.lock().unwrap().push(kind.value(&typed, 0));
 					}
 				}
 			};
@@ -432,6 +433,9 @@ fn the_keypad_holds_still_and_keeps_its_targets_on_the_narrowest_phone() {
 		let mut form = Form::new(pounds(Sign::Unsigned), "", false);
 		form.tester.resize(width, 844.0).unwrap();
 		form.tester.pump();
+		// A result fits the height the figure has always had.
+		let figure = Finder::aria_role(Role::TextBox, "Amount £0");
+		assert_eq!(form.tester.find(&figure).unwrap().frame.height, 48.0);
 		let before = form.tester.find(&button("5")).unwrap().frame;
 		assert!(before.width >= 60.0 && before.height >= 44.0, "{before:?}");
 		form.taps(&["1", "0", "Plus", "5"]);

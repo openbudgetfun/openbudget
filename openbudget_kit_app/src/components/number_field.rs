@@ -515,11 +515,8 @@ impl NumberField {
 			negative,
 			id: pad.id,
 			focus: pad.focus,
-			// The line keeps its place while empty, so a result does not move
-			// the keys under a thumb.
-			note: View()
-				.class("min-h-5 justify-center px-1")
-				.child(self.problem(text).or_else(|| self.preview(text).map(result)).unwrap_or_else(View)),
+			result: self.preview(text).map(result),
+			problem: self.problem(text),
 		}
 		.draw(on_key, settled(Box::new(on_submit)), done.map(settled))
 	}
