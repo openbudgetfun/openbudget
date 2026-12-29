@@ -325,9 +325,10 @@ async fn the_person_says_where_a_bank_account_goes() {
 			let mut loose = feed(json!("working"));
 			(loose["accountId"], loose["state"]) = (Value::Null, json!("choose"));
 			let route = Accounts::new("home").with_sheet(CONNECT_MONZO);
-			let (mut tester, _, world) = open(route, vec![loose]).await;
+			let (mut tester, _, world) = open(route.clone(), vec![loose.clone()]).await;
 			world.borrow_mut().connection = Some(connection("linked", 12));
 			wait_for(&mut tester, &En.bank_place_title("Monzo")).await;
+			tester.find(&Finder::text(En.bank_place_about())).unwrap();
 			absent(&tester, &button(En.monzo_see_account()));
 			press(&mut tester, &button(&En.bank_place_to("Everyday"))).await;
 			world.borrow_mut().feeds = vec![feed(json!("working"))];
@@ -336,6 +337,14 @@ async fn the_person_says_where_a_bank_account_goes() {
 				asked(&world, "bankFeed/attach"),
 				[json!({"feedId":"feed","accountId":"bank"})]
 			);
+
+			// Their only account is linked already, so there is none to match.
+			loose["id"] = json!("other");
+			let (mut tester, _, world) = open(route, vec![feed(json!("working")), loose]).await;
+			world.borrow_mut().connection = Some(connection("linked", 12));
+			wait_for_widget(&mut tester, &button(En.bank_place_new())).await;
+			absent(&tester, &button(&En.bank_place_to("Everyday")));
+			absent(&tester, &Finder::text(En.bank_place_about()));
 		})
 		.await;
 }

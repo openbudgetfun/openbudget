@@ -614,27 +614,26 @@ fn place(
 			.child(Text(En.bank_place_already_about(account)).class("text-base"))
 			.child(choice(En.bank_place_already_ok().into(), Ask::Ignore));
 	}
-	let mut card = View()
+	let open = accounts
+		.iter()
+		.filter(|account| {
+			account.closed_at.is_none()
+				&& account.currency_code == feed.currency_code
+				&& account.balance_source == "transactions"
+		})
+		.filter_map(|account| Some((account.id.clone().filter(|id| !taken(id))?, &account.name)))
+		.map(|(id, name)| choice(En.bank_place_to(name), Ask::Attach(id)))
+		.collect::<Vec<_>>();
+	View()
 		.class("gap-1")
 		.child(calm::section_heading(&En.bank_place_title(&feed.name)))
-		.child(
+		.children((!open.is_empty()).then(|| {
 			Text(En.bank_place_about())
 				.class("text-sm")
-				.class(TEXT_INK_2),
-		);
-	for account in accounts {
-		let Some(id) = account.id.clone() else {
-			continue;
-		};
-		let suits = account.closed_at.is_none()
-			&& account.currency_code == feed.currency_code
-			&& account.balance_source == "transactions"
-			&& !taken(&id);
-		if suits {
-			card = card.child(choice(En.bank_place_to(&account.name), Ask::Attach(id)));
-		}
-	}
-	card.child(choice(En.bank_place_new().into(), Ask::Open))
+				.class(TEXT_INK_2)
+		}))
+		.children(open)
+		.child(choice(En.bank_place_new().into(), Ask::Open))
 		.child(choice(En.bank_place_none().into(), Ask::Ignore))
 }
 
