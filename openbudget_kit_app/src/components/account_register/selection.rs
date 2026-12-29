@@ -861,12 +861,10 @@ impl Ledger {
 				let value = Text(code.unwrap_or(En.tax_category_not_set()).to_owned())
 					.class("text-sm")
 					.class(if code.is_some() { "" } else { crate::theme::TEXT_INK_3 });
-				detail = detail.child(detail_field(
+				detail = detail.child(tax_field(
 					&label,
-					View()
-						.class("w-full flex-row flex-wrap items-center gap-x-2")
-						.child(value)
-						.child(self.tax_control(vec![line.clone()])),
+					value,
+					self.tax_control(vec![line.clone()]),
 				));
 			}
 		}
@@ -1090,6 +1088,19 @@ fn detail_field(label: &str, value: Element) -> Element {
 				.class(crate::theme::TEXT_INK_3),
 		)
 		.child(View().class("min-w-0 flex-1").child(value))
+}
+
+/// A line's tax category, and the control that changes it. A browser sizes
+/// the control by its longest line before wrapping it, so it is held to the
+/// row's width.
+pub(super) fn tax_field(label: &str, value: Element, control: Element) -> Element {
+	detail_field(
+		label,
+		View()
+			.class("w-full flex-row flex-wrap items-center gap-x-2")
+			.child(value)
+			.child(View().class("min-w-0 max-w-full").child(control)),
+	)
 }
 
 fn detail_marker(value: Element, marker: leptoskit_skribble::Tone, seed: i64) -> Element {
