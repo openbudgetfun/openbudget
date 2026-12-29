@@ -111,6 +111,7 @@ impl Place {
 	/// and kept unexpanded, so entries such as `%USERPROFILE%\bin` survive,
 	/// and a second paste adds nothing. Clearing a variable that was never set
 	/// is how .NET tells open programs that the environment has changed.
+	/// `$e` keeps every word short enough to wrap in the card.
 	fn windows(&self) -> Option<Setup> {
 		let (folder, _) = self.command.rsplit_once('\\')?;
 		// `Path` is split at semicolons and has no way to escape one.
@@ -122,7 +123,7 @@ impl Place {
 			 $p=@((Get-Item $k).GetValue('Path','','DoNotExpandEnvironmentNames') -split ';' -ne ''); \
 			 if ($p -notcontains $d) {{ \
 			 Set-ItemProperty $k Path (($p+$d) -join ';') -Type ExpandString; \
-			 [Environment]::SetEnvironmentVariable('OPENBUDGET_SETUP',$null,'User') }}",
+			 $e=[Environment]; $e::SetEnvironmentVariable('OPENBUDGET_SETUP', $null, 'User') }}",
 			powershell(folder)
 		)))
 	}
