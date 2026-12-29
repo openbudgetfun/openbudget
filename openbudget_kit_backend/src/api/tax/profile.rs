@@ -1,8 +1,10 @@
 //! Tax profiles and the catalogue a book is coded against.
 //!
-//! The stored profile is always rewritten from the entity: its country is the
-//! only source of jurisdiction and its kind the only source of entity kind,
-//! so a forged or stale identity in the JSON never reaches a report.
+//! A profile belongs to one of the budget's tax countries, and the one read
+//! here is the main country's. It is always rewritten from the entity: its
+//! main tax country is the only source of jurisdiction and its kind the only
+//! source of entity kind, so a forged or stale identity in the JSON never
+//! reaches a report.
 
 use std::collections::HashMap;
 
@@ -29,6 +31,7 @@ use super::TaxEnv;
 use super::User;
 use super::entity_id;
 use super::entity_kind;
+use super::jurisdiction_of;
 use super::lock_entity;
 use super::require_jurisdiction;
 use super::require_writable;
@@ -57,6 +60,9 @@ impl Stored {
 pub(super) async fn get(state: &BackendState, user: User, v: &Value) -> Result<Value> {
 	let id = entity_id(v)?;
 	let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
+	if entity.tax_country().is_none() {
+		return Ok(Value::Null);
+	}
 	require_jurisdiction(&entity)?;
 	Ok(match load(&state.db, &entity).await? {
 		Some(stored) => stored.view(),
@@ -71,18 +77,19 @@ pub(super) async fn save(state: &BackendState, user: User, v: &Value) -> Result<
 	let kind = v["entityKind"].as_str().unwrap_or_default();
 	let raw = v["profileJson"].as_str().unwrap_or_default();
 	let tx = state.db.begin().await?;
-	let entity = require_writable(lock_entity(&tx, user, id, RoleLevel::Books).await?)?;
+	let mut entity = require_writable(lock_entity(&tx, user, id, RoleLevel::Books).await?)?;
+	// Saving a country's tax details says the budget pays tax there: the only
+	// way a released app has to say so.
+	crate::api::budget::tax_countries::confirm(&tx, &mut entity).await?;
 	require_jurisdiction(&entity)?;
 	require_parameters(&entity, jurisdiction, kind)?;
 	require_linked_entity(&tx, user, &entity).await?;
 	let profile = parse_canonical(&entity, raw)?;
 	let encoded = profile.to_json_string();
-	let row = match TaxProfileRow::query()
-		.filter(|t| t.entity_id.eq(id))
-		.first(&tx)
-		.await?
-	{
+	let country = entity.country_code.to_uppercase();
+	let row = match for_main_country(&tx, &entity).await? {
 		Some(mut row) => {
+			row.country_code = Some(country);
 			row.profile_json = encoded;
 			row.save(&tx).await?;
 			row
@@ -90,6 +97,7 @@ pub(super) async fn save(state: &BackendState, user: User, v: &Value) -> Result<
 		None => {
 			NewTaxProfile {
 				entity_id: id,
+				country_code: Some(country),
 				profile_json: encoded,
 			}
 			.insert(&tx)
@@ -97,6 +105,7 @@ pub(super) async fn save(state: &BackendState, user: User, v: &Value) -> Result<
 		}
 	};
 	tx.commit().await?;
+	state.invalidate_entity(id);
 	Ok(Stored { row, profile }.view())
 }
 
@@ -109,7 +118,7 @@ pub(super) async fn list_categories(
 	let id = entity_id(v)?;
 	let (entity, _) = state.require_entity(user, id, RoleLevel::Viewer).await?;
 	let kind = entity_kind(&entity)?;
-	let Some(jurisdiction) = TaxJurisdiction::from_country_code(&entity.country_code) else {
+	let Some(jurisdiction) = jurisdiction_of(&entity) else {
 		return Ok(Value::Array(
 			universal_categories_for(kind)
 				.iter()
@@ -146,11 +155,26 @@ pub(super) async fn require(db: &impl Read, entity: &Entity) -> Result<Stored> {
 
 pub(super) async fn load(db: &impl Read, entity: &Entity) -> Result<Option<Stored>> {
 	require_jurisdiction(entity)?;
-	let row = TaxProfileRow::query()
-		.filter(|t| t.entity_id.eq(entity.id))
-		.first(db)
-		.await?;
+	let row = for_main_country(db, entity).await?;
 	row.map(|row| stored(entity, row)).transpose()
+}
+
+/// The row saved for the entity's main tax country, if any.
+pub(super) async fn for_main_country(db: &impl Read, entity: &Entity) -> Result<Option<TaxProfileRow>> {
+	Ok(TaxProfileRow::query()
+		.filter(|t| t.entity_id.eq(entity.id))
+		.all(db)
+		.await?
+		.into_iter()
+		.find(|row| is_for_main_country(row, entity)))
+}
+
+/// Whether `row` answers for the entity's main tax country. A row without a
+/// country came from an earlier release, which only knew that one.
+fn is_for_main_country(row: &TaxProfileRow, entity: &Entity) -> bool {
+	row.country_code
+		.as_deref()
+		.is_none_or(|country| country.eq_ignore_ascii_case(&entity.country_code))
 }
 
 /// Profiles for `entities`, keyed by entity. One query for all of them.
@@ -172,7 +196,9 @@ pub(super) async fn load_many(
 		.all(tx)
 		.await?
 	{
-		if let Some(entity) = by_id.get(&row.entity_id) {
+		if let Some(entity) = by_id.get(&row.entity_id)
+			&& is_for_main_country(&row, entity)
+		{
 			out.insert(row.entity_id, stored(entity, row)?);
 		}
 	}
@@ -289,6 +315,10 @@ pub(super) fn normalise(raw: Option<&str>) -> Option<String> {
 }
 
 /// Refuses a code the entity's catalogue does not hold for its kind.
+///
+/// This guards what is stored, so it goes by the budget's country whether or
+/// not anyone has said they pay tax there: an entry already tagged can be
+/// saved again. What a person is offered comes from [`list_categories`].
 pub(super) fn require_code(entity: &Entity, code: Option<&str>) -> Result<()> {
 	let Some(code) = normalise(code) else {
 		return Ok(());

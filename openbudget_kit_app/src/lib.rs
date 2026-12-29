@@ -188,6 +188,7 @@ fn browser_app() -> (
 		services::session::install(session.clone());
 		#[cfg(not(feature = "extension"))]
 		if let Ok(session) = &session {
+			session.setup().open_after_trip();
 			session.watch_sign_out(navigation.clone());
 			let session = session.clone();
 			let navigation = navigation.clone();

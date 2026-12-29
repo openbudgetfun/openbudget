@@ -1,5 +1,6 @@
 //! Hosted Link runs outside the app. On web the originating tab resumes
 //! after navigation. Native users can finish when the browser sheet closes.
+//! Both keep the continuation through [`crate::services::bank_link`].
 use leptoskit::prelude::*;
 use openbudget_api::HostedLink;
 use openbudget_api::PlaidConnection;
@@ -13,6 +14,9 @@ use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::sketch::SketchPrimary;
 use crate::remember_keyed;
+use crate::services::bank_link::continuation;
+use crate::services::bank_link::open_page;
+use crate::services::bank_link::persist;
 use crate::services::foreground;
 use crate::services::session::Session;
 use crate::services::tasks;
@@ -137,99 +141,6 @@ pub(super) fn attention(ctx: &Context) -> Option<Element> {
 	)
 }
 
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
-fn storage() -> Option<web_sys::Storage> {
-	web_sys::window()?.session_storage().ok().flatten()
-}
-
-// A native browser can outlive the sheet that launched it. Keep pending
-// continuations scoped to the session and clear them on sign-out.
-#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-#[derive(Clone, Default)]
-struct Pending(std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>);
-
-#[cfg(all(
-	any(test, phone_rollout),
-	not(all(target_arch = "wasm32", feature = "web"))
-))]
-pub(super) fn has_continuation(session: &Session) -> bool {
-	session
-		.slot::<Pending>()
-		.0
-		.lock()
-		.map_or(true, |tickets| !tickets.is_empty())
-}
-
-#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-impl crate::services::session::SessionSlot for Pending {
-	fn on_sign_out(&self) {
-		if let Ok(mut tickets) = self.0.lock() {
-			tickets.clear();
-		}
-	}
-}
-
-fn continuation(_session: &Session, entity: &str) -> Option<String> {
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	return storage()?
-		.get_item(&format!("bank-link-{entity}"))
-		.ok()
-		.flatten();
-	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	{
-		_session
-			.slot::<Pending>()
-			.0
-			.lock()
-			.ok()?
-			.get(entity)
-			.cloned()
-	}
-}
-
-fn persist(_session: &Session, entity: &str, token: Option<&str>) -> bool {
-	#[cfg(all(target_arch = "wasm32", feature = "web"))]
-	{
-		let Some(store) = storage() else { return false };
-		let key = format!("bank-link-{entity}");
-		match token {
-			Some(t) => store.set_item(&key, t),
-			None => store.remove_item(&key),
-		}
-		.is_ok()
-	}
-	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	{
-		let pending = _session.slot::<Pending>();
-		let Ok(mut tickets) = pending.0.lock() else {
-			return false;
-		};
-		if let Some(value) = token {
-			tickets.insert(entity.into(), value.into());
-		} else {
-			tickets.remove(entity);
-		}
-		true
-	}
-}
-
-// Use the system browser for regular Hosted Link. Mobile embedded Link
-// requires separately registered Universal Links / Android App Links.
-#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
-async fn open_hosted(url: &str) -> Result<(), ()> {
-	use leptoskit_plugin_linking::Link;
-	use leptoskit_plugin_linking::guest::Linking;
-	let link = Link::parse(url).map_err(|_| ())?;
-	Linking::new()
-		.map_err(|_| ())?
-		.open(&link)
-		.await
-		.map_err(|_| ())
-}
-
-#[cfg(not(all(target_arch = "wasm32", feature = "native", not(feature = "web"))))]
-use crate::receipt_entry::open_link as open_hosted;
-
 pub(super) fn return_message() -> Element {
 	calm::empty(En.plaid_missing(), None)
 }
@@ -300,7 +211,7 @@ fn run(ctx: &Context, state: RwSignal<State>, health: Health, action: Action) {
 			}
 			Ok(ResultData::Link(link)) => {
 				if persist(&ctx.session, &entity, Some(&link.continuation))
-					&& open_hosted(&link.hosted_link_url).await.is_ok()
+					&& open_page(&link.hosted_link_url).await.is_ok()
 				{
 					next.continuation = Some(link.continuation);
 					next.notice = Some(En.plaid_return());

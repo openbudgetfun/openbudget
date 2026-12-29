@@ -567,7 +567,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 						.children(debts)
 				}))
 		});
-		crate::components::sketch::sticker(
+		crate::components::sketch::long_sticker(
 			crate::theme::MINT,
 			73,
 			View()

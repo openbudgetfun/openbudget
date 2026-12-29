@@ -12,16 +12,23 @@ use crate::remember_keyed;
 use leptoskit_router::Route;
 use leptoskit_skribble::ButtonVariant;
 use leptoskit_skribble::ink::tone_class;
+use openbudget_messages::En;
+use openbudget_messages::Messages;
+use openbudget_money::Sign;
 
-use crate::components::amount_pad;
-use crate::components::amount_pad::AmountPad;
 use crate::components::calm;
+use crate::components::calm::Unavailable;
 use crate::components::calm_forms;
 use crate::components::ledger_icons::Icon;
 use crate::components::ledger_layout;
 use crate::components::nest::small_mark;
+use crate::components::number_field::Kind;
+use crate::components::number_field::NumberField;
+use crate::components::number_field::Pad;
 use crate::components::sketch::HandButton;
+use crate::components::sketch::NumberLook;
 use crate::components::sketch::labeled_editor;
+use crate::components::tax::countries as tax_countries;
 use crate::navigation;
 use crate::routes::Budgets;
 use crate::routes::Goals;
@@ -34,6 +41,7 @@ use crate::services::session;
 use crate::services::session::Session;
 use crate::services::setup;
 use crate::services::setup::CategoryDraft;
+use crate::services::setup::CurrencyOf;
 use crate::services::setup::Field;
 use crate::services::setup::GroupDraft;
 use crate::services::setup::SetupDraft;
@@ -50,16 +58,38 @@ use crate::theme::*;
 pub struct Create {
 	/// The step: `money` or `categories`; the first step when absent.
 	pub step: Option<String>,
+	/// `return` when Hosted Link brings the person back to the money step.
+	pub bank: Option<String>,
 }
 
 impl Create {
 	/// Setup at its first step, or wherever an unfinished setup stopped.
 	pub fn new() -> Self {
-		Self { step: None }
+		Self {
+			step: None,
+			bank: None,
+		}
 	}
 
 	pub(crate) fn at(step: Step) -> Self {
-		Self { step: step.query() }
+		Self {
+			step: step.query(),
+			bank: None,
+		}
+	}
+
+	/// The money step as Hosted Link comes back to it, which the server
+	/// names in `createLinkToken`.
+	pub(crate) fn bank_return() -> Self {
+		Self {
+			step: Step::Money.query(),
+			bank: Some("return".into()),
+		}
+	}
+
+	/// Whether this is the address Hosted Link came back to.
+	pub(crate) fn from_bank(&self) -> bool {
+		*self == Self::bank_return()
 	}
 }
 
@@ -74,7 +104,8 @@ impl Default for Create {
 struct Focus {
 	name: FocusRequest,
 	currency: FocusRequest,
-	country: FocusRequest,
+	account_currency: FocusRequest,
+	tax: FocusRequest,
 	zone: FocusRequest,
 	account_name: FocusRequest,
 	balance: FocusRequest,
@@ -86,7 +117,8 @@ impl Focus {
 		Self {
 			name: FocusRequest::new(),
 			currency: FocusRequest::new(),
-			country: FocusRequest::new(),
+			account_currency: FocusRequest::new(),
+			tax: FocusRequest::new(),
 			zone: FocusRequest::new(),
 			account_name: FocusRequest::new(),
 			balance: FocusRequest::new(),
@@ -98,7 +130,8 @@ impl Focus {
 		match field {
 			Field::Name => self.name,
 			Field::Currency => self.currency,
-			Field::Country => self.country,
+			Field::AccountCurrency => self.account_currency,
+			Field::Tax => self.tax,
 			Field::Year | Field::Zone => self.zone,
 			Field::AccountName => self.account_name,
 			Field::Balance => self.balance,
@@ -145,6 +178,7 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 		let memory = memory.clone();
 		let session = session.clone();
 		remember_keyed(&generation, move || {
+			memory.resume(&session);
 			if memory.draft_untracked().is_none() {
 				let sketch = memory.sketch.get_untracked();
 				let mut draft = setup::suggested(sketch.as_ref());
@@ -159,16 +193,21 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 		return calm::status("Getting setup ready…");
 	};
 	let running = memory.running.get();
-	let step = if draft.progress.started {
-		Step::Categories
-	} else {
-		Step::from_query(route.step.as_deref())
+	let step = match Step::from_query(route.step.as_deref()) {
+		_ if draft.progress.started => Step::Categories,
+		// Linking a bank made the budget: its own answers are fixed.
+		Step::Budget if draft.budget_fixed() || memory.linking().is_some() => Step::Money,
+		step => step,
 	};
 	let focus = Focus::new();
 	// A problem shows once Continue has been pressed on its step, so
 	// nothing is marked wrong before the person has finished typing.
-	let tried = remember_keyed(&(generation, step.number()), || false);
+	let tried_on = |step: Step| remember_keyed(&(generation, step.number()), || false);
+	let tried = tried_on(step);
 	let more = remember_keyed(&generation, || false);
+	// Whether each step's search for another currency is open.
+	let other_currency = [CurrencyOf::Budget, CurrencyOf::Account]
+		.map(|of| remember_keyed(&(generation, of), || false));
 	let sketch = memory.sketch.get();
 
 	let intro = intro(step, &draft);
@@ -181,10 +220,15 @@ pub fn Page(route: &Create, navigation: &Navigation) -> Element {
 			navigation: navigation.clone(),
 			focus,
 			tried,
+			budget_tried: if step == Step::Budget {
+				tried
+			} else {
+				tried_on(Step::Budget)
+			},
 		};
 		let (body, actions) = match step {
-			Step::Budget => budget_step(&context, &draft, more, sketch.as_ref()),
-			Step::Money => money_step(&context, &draft),
+			Step::Budget => budget_step(&context, &draft, more, other_currency[0], sketch.as_ref()),
+			Step::Money => money_step(&context, &draft, other_currency[1], route.from_bank()),
 			Step::Categories => categories_step(&context, &draft, sketch.as_ref()),
 		};
 		if navigation::table_width() {
@@ -220,6 +264,9 @@ struct Context {
 	navigation: Navigation,
 	focus: Focus,
 	tried: RwSignal<bool>,
+	/// The first step's own, for linking a bank to send the person back to
+	/// an answer it cannot make a budget from.
+	budget_tried: RwSignal<bool>,
 }
 
 /// The step list, the step's title and what it is for.
@@ -234,9 +281,10 @@ fn intro(step: Step, draft: &SetupDraft) -> Element {
 		Step::Budget => {
 			(
 				"New budget",
-				"Name it, say who it is for, and choose the currency it counts in.",
+				"Name it, say who it is for, and choose its main currency.",
 			)
 		}
+		Step::Money if !draft.banks.is_empty() => ("Your money today", En.setup_bank_lead()),
 		Step::Money => {
 			(
 				"Your money today",
@@ -434,6 +482,15 @@ fn actions(primary: Element, back: Option<Element>, extra: Option<Element>) -> E
 }
 
 fn primary(label: &str, on_press: impl Fn() + Send + Sync + 'static) -> Element {
+	primary_unless(None, label, on_press)
+}
+
+/// A step's primary action, which waits while there is a reason to.
+fn primary_unless(
+	reason: Option<&'static str>,
+	label: &str,
+	on_press: impl Fn() + Send + Sync + 'static,
+) -> Element {
 	crate::components::sketch::lifted(
 		HandButton::builder()
 			.label(label)
@@ -442,6 +499,7 @@ fn primary(label: &str, on_press: impl Fn() + Send + Sync + 'static) -> Element 
 			.class(format!("{BODY} min-h-11 md:px-10"))
 			.on_press(on_press)
 			.build()
+			.unavailable(reason)
 			.test_id("primary-action"),
 		"",
 	)
@@ -451,6 +509,7 @@ fn budget_step(
 	context: &Context,
 	draft: &SetupDraft,
 	more: RwSignal<bool>,
+	other_currency: RwSignal<bool>,
 	sketch: Option<&setup::SketchPlay>,
 ) -> (Element, Actions) {
 	let memory = context.memory.clone();
@@ -476,8 +535,10 @@ fn budget_step(
 			match draft.budget_problem() {
 				Some((field, _)) => {
 					tried.set(true);
-					if matches!(field, Field::Country | Field::Year | Field::Zone) {
-						more.set(true);
+					match field {
+						Field::Year | Field::Zone => more.set(true),
+						Field::Currency => other_currency.set(true),
+						_ => {}
 					}
 					focus.of(field).request();
 				}
@@ -520,31 +581,22 @@ fn budget_step(
 			})
 		});
 
-	let mut codes: Vec<&str> = setup::COMMON_CURRENCIES.to_vec();
-	let chosen = openbudget_money::currency_for_code(&draft.currency);
-	if let Some(currency) = chosen
-		&& !codes.contains(&currency.code)
-	{
-		codes.push(currency.code);
-	}
-	let currencies = codes.into_iter().filter_map(|code| {
-		let currency = openbudget_money::currency_for_code(code)?;
-		let memory = memory.clone();
-		Some(
-			// Three to a row, so no code wraps on its own.
-			calm_forms::choice(code, draft.currency == code)
-				.class("basis-[30%] grow")
-				.aria_label(format!("{} ({code})", currency.display_name))
-				.on_press(move || memory.edit(|draft| draft.currency = code.to_owned())),
-		)
-	});
-	let counted = chosen.map_or_else(
-		|| "Choose the currency this budget counts in.".to_owned(),
-		|currency| {
-			format!(
-				"Counted in {}. Accounts in other currencies can join later.",
-				currency.display_name
-			)
+	let note = if openbudget_money::currency_for_code(&draft.currency).is_some() {
+		"Your totals show in this currency. Each account can have its own."
+	} else {
+		"Choose your main currency."
+	};
+	let currency = currency_choice(
+		context,
+		draft,
+		CurrencyOf::Budget,
+		"Main currency",
+		other_currency,
+		Some(note.to_owned()),
+		problem_for(Field::Currency),
+		{
+			let next = next.clone();
+			move || next()
 		},
 	);
 
@@ -575,22 +627,6 @@ fn budget_step(
 		View()
 			.class("gap-3")
 			.child(detail_field(
-				"Currency code",
-				draft.currency.clone(),
-				4,
-				context.focus.currency,
-				|draft, value| draft.currency = value.trim().to_ascii_uppercase(),
-			))
-			.children(problem_for(Field::Currency))
-			.child(detail_field(
-				"Country code",
-				draft.country.clone(),
-				5,
-				context.focus.country,
-				|draft, value| draft.country = value,
-			))
-			.children(problem_for(Field::Country))
-			.child(detail_field(
 				"Time zone",
 				draft.zone.clone(),
 				6,
@@ -616,28 +652,15 @@ fn budget_step(
 		.children(problem_for(Field::Name))
 		.child(
 			View()
-				.class("gap-1")
+				.class("gap-2")
 				.child(label("Who is it for?"))
 				.child(calm_forms::radio_group("Who is it for?", "gap-2", kinds)),
 		)
-		.child(
-			View()
-				.class("gap-1")
-				.child(label("Currency"))
-				.child(
-					calm_forms::radio_group("Currency", "flex-row flex-wrap gap-x-3 gap-y-2", currencies)
-						.test_id("setup-currencies"),
-				)
-				.children((!open).then(|| problem_for(Field::Currency)).flatten())
-				.child(
-					Text(counted)
-						.class("text-sm")
-						.class(crate::theme::TEXT_INK_2),
-				),
-		)
+		.child(tax_choice(context, draft, problem_for(Field::Tax)))
+		.child(currency)
 		.child(
 			ledger_layout::quiet_action(
-				"Other currency or country",
+				En.setup_zone_and_year(),
 				if open { Icon::Up } else { Icon::Down },
 			)
 			.aria_expanded(open)
@@ -654,20 +677,211 @@ fn budget_step(
 	)
 }
 
-fn money_step(context: &Context, draft: &SetupDraft) -> (Element, Actions) {
+/// Where tax is paid, asked in plain view with nothing chosen. The country
+/// the browser points to is one tap away, and saying later is an answer too.
+fn tax_choice(context: &Context, draft: &SetupDraft, problem: Option<Element>) -> Element {
+	let title = tax_countries::title(draft.kind);
 	let memory = context.memory.clone();
+	let part = View()
+		.class("gap-2")
+		.test_id("setup-tax")
+		.child(label(title).focus_on(context.focus.tax));
+	let quiet = |text: &'static str| {
+		Text(text)
+			.class("text-[0.8125rem]")
+			.class(crate::theme::TEXT_INK_3)
+	};
+	if draft.tax_later {
+		return part.child(quiet(En.tax_where_later_note())).child(
+			calm::action(En.tax_where_now())
+				.class("self-start")
+				.on_press(move || memory.edit(|draft| draft.tax_later = false)),
+		);
+	}
+	let later = context.memory.clone();
+	part.child(tax_countries::question(
+		"setup",
+		&draft.tax,
+		draft.tax_hint,
+		None,
+		move |answers| memory.edit(|draft| draft.set_tax(answers)),
+	))
+	.children(problem)
+	.child(
+		calm::action(En.tax_where_later())
+			.class("self-start")
+			.on_press(move || later.edit(SetupDraft::say_tax_later)),
+	)
+}
+
+/// A currency's visible name: its code, then its symbol in brackets when the
+/// symbol says something the code does not (`GBP (£)`, but `CHF`).
+fn currency_label(currency: &openbudget_money::Currency) -> String {
+	// Some symbols end in a no-break space (`zł\u{a0}`), and some are only
+	// the code and one (`CHF\u{a0}`).
+	let symbol = currency.symbol.trim();
+	if symbol.is_empty() || symbol == currency.code {
+		currency.code.to_owned()
+	} else {
+		format!("{} ({symbol})", currency.code)
+	}
+}
+
+/// Choosing a currency: the common ones, then a way to any other.
+#[allow(clippy::too_many_arguments)]
+fn currency_choice(
+	context: &Context,
+	draft: &SetupDraft,
+	of: CurrencyOf,
+	name: &'static str,
+	other: RwSignal<bool>,
+	note: Option<String>,
+	problem: Option<Element>,
+	next: impl Fn() + Send + Sync + 'static,
+) -> Element {
+	let selected = draft.currency_of(of);
+	let mut codes: Vec<&str> = setup::COMMON_CURRENCIES.to_vec();
+	if let Some(currency) = openbudget_money::currency_for_code(selected)
+		&& !codes.contains(&currency.code)
+	{
+		codes.push(currency.code);
+	}
+	let options = codes.into_iter().filter_map(|code| {
+		let currency = openbudget_money::currency_for_code(code)?;
+		let memory = context.memory.clone();
+		Some(
+			// Three to a row. A phone has no room for three equal columns, so
+			// there each is as wide as its label, which then never wraps.
+			calm_forms::choice(&currency_label(currency), selected == code)
+				.class("basis-auto grow gap-x-1.5 pl-2 pr-2")
+				.class("sm:basis-[30%] sm:gap-x-2 sm:pl-3 sm:pr-3")
+				.aria_label(format!("{} ({code})", currency.display_name))
+				.on_press(move || memory.edit(|draft| draft.set_currency(of, code.to_owned()))),
+		)
+	});
+	let open = other.get();
+	let (beside, problem) = if open {
+		(None, problem)
+	} else {
+		(problem, None)
+	};
+	let details = open.then(|| {
+		let memory = context.memory.clone();
+		View()
+			.class("gap-3")
+			.child(labeled_editor(
+				"Currency code",
+				calm_forms::submits(
+					TextInput()
+						.value(selected.to_owned())
+						.focus_on(context.focus.of(of.field()))
+						.on_change(move |value| {
+							let code = value.trim().to_ascii_uppercase();
+							memory.edit(|draft| draft.set_currency(of, code));
+						}),
+					next,
+				),
+				4,
+			))
+			.children(problem)
+			.child(setup::location::currency_picker(&context.memory, draft, of))
+	});
+	View()
+		.class("gap-2")
+		.child(label(name))
+		.child(
+			calm_forms::radio_group(
+				name,
+				"flex-row flex-wrap gap-x-2 gap-y-2 sm:gap-x-3",
+				options,
+			)
+			.test_id("setup-currencies"),
+		)
+		.children(beside)
+		.children(note.map(|note| {
+			Text(note)
+				.class("pt-1 text-[0.8125rem]")
+				.class(crate::theme::TEXT_INK_3)
+		}))
+		.child(
+			ledger_layout::quiet_action("Other currency", if open { Icon::Up } else { Icon::Down })
+				.aria_expanded(open)
+				.on_press(move || other.set(!open))
+				.class("self-start"),
+		)
+		.children(details)
+}
+
+fn money_step(
+	context: &Context,
+	draft: &SetupDraft,
+	other_currency: RwSignal<bool>,
+	from_bank: bool,
+) -> (Element, Actions) {
+	let memory = context.memory.clone();
+	let bank = setup::bank::section(
+		&context.session,
+		&memory,
+		&context.navigation,
+		draft,
+		from_bank,
+		{
+			let session = context.session.clone();
+			let memory = memory.clone();
+			let navigation = context.navigation.clone();
+			let budget_tried = context.budget_tried;
+			move || {
+				// The budget is made from the first step's answers.
+				let problem = memory
+					.draft_untracked()
+					.and_then(|draft| draft.budget_problem());
+				if problem.is_some() {
+					budget_tried.set(true);
+					navigation.replace(Create::at(Step::Budget));
+				} else {
+					setup::bank::start(&session, &memory);
+				}
+			}
+		},
+	);
+	let waits = memory.linking();
+	// A made budget's own answers are fixed, so there is no going back.
+	let back = (!draft.budget_fixed()).then(|| {
+		back_to(&context.navigation, Step::Budget).unavailable(waits)
+	});
 	let shown = context.tried.get().then(|| draft.money_problem()).flatten();
 	let problem_for = |field: Field| {
 		shown
 			.filter(|(about, _)| *about == field)
 			.map(|(_, text)| problem(text))
 	};
+	let field = {
+		let (reads, writes) = (memory.clone(), memory.clone());
+		NumberField::new(
+			&"setup-balance",
+			Kind::money(draft.currency_of(CurrencyOf::Account), Sign::Signed),
+			move || reads.draft_untracked().map(|draft| draft.balance),
+			move |text| writes.edit(|draft| draft.balance = text),
+		)
+	};
 	let next = std::sync::Arc::new({
 		let memory = memory.clone();
 		let navigation = context.navigation.clone();
 		let focus = context.focus;
 		let tried = context.tried;
+		let field = field.clone();
 		move || {
+			if memory.is_linking() {
+				return;
+			}
+			// A linked bank hides the balance, so what is in it cannot stop them.
+			let typed = memory
+				.draft_untracked()
+				.is_some_and(|draft| draft.banks.is_empty());
+			if typed && !field.settle() {
+				focus.of(Field::Balance).request();
+				return;
+			}
 			memory.edit(|draft| draft.skip_account = false);
 			let Some(draft) = memory.draft_untracked() else {
 				return;
@@ -675,6 +889,9 @@ fn money_step(context: &Context, draft: &SetupDraft) -> (Element, Actions) {
 			match draft.money_problem() {
 				Some((field, _)) => {
 					tried.set(true);
+					if field == Field::AccountCurrency {
+						other_currency.set(true);
+					}
 					focus.of(field).request();
 				}
 				None => navigation.replace(Create::at(Step::Categories)),
@@ -713,84 +930,131 @@ fn money_step(context: &Context, draft: &SetupDraft) -> (Element, Actions) {
 			.on_press(move || memory.edit(|draft| draft.account_kind = kind))
 	});
 
-	let currency = draft.currency.clone();
-	let balance = if navigation::table_width() {
-		let memory = memory.clone();
+	let currency = draft.currency_of(CurrencyOf::Account).to_owned();
+	let chosen = openbudget_money::currency_for_code(&currency);
+	let main = openbudget_money::currency_for_code(&draft.currency);
+	let note = match (chosen, main) {
+		(None, _) => Some("Choose a currency.".to_owned()),
+		(Some(chosen), Some(main)) if chosen.code != main.code => {
+			Some(format!(
+				"Your totals still show in {}.",
+				currency_label(main)
+			))
+		}
+		_ => None,
+	};
+	let currencies = currency_choice(
+		context,
+		draft,
+		CurrencyOf::Account,
+		"Currency",
+		other_currency,
+		note,
+		problem_for(Field::AccountCurrency),
+		{
+			let next = next.clone();
+			move || next()
+		},
+	);
+	let symbol = openbudget_money::currency_symbol_for_code(&currency);
+	let enter = {
 		let next = next.clone();
-		labeled_editor(
+		move || next()
+	};
+	// The field itself says what is wrong with a sum.
+	let balance_problem = || {
+		field
+			.sum_problem(&draft.balance)
+			.is_none()
+			.then(|| problem_for(Field::Balance))
+			.flatten()
+	};
+	let balance = if navigation::table_width() {
+		field.editor(
 			"Balance right now",
-			calm_forms::submits(
-				TextInput()
-					.value(draft.balance.clone())
-					.keyboard(calm_forms::amount_keyboard(&currency))
-					.placeholder(format!(
-						"{}0",
-						openbudget_money::currency_symbol_for_code(&currency)
-					))
-					.class(FIGURES)
-					.focus_on(context.focus.balance)
-					.on_change(move |value| memory.edit(|draft| draft.balance = value.to_owned())),
-				move || next(),
-			),
-			3,
+			NumberLook {
+				symbol: "",
+				hero: false,
+				seed: 3,
+			},
+			&draft.balance,
+			None,
+			|input| {
+				calm_forms::submits(
+					input
+						.placeholder(format!("{symbol}0"))
+						.focus_on(context.focus.balance),
+					enter,
+				)
+			},
 		)
 	} else {
-		let decimals = openbudget_money::currency_decimals_for_code(&currency);
-		let typing = memory.clone();
-		let next = next.clone();
 		View()
-			.class("gap-1")
+			.class("gap-2")
 			.child(label("Balance right now").aria_hidden(true))
+			// Above the keypad: under it, a phone would not show it.
+			.children(balance_problem())
 			.child(
-				AmountPad {
-					label: "Balance right now",
-					currency_code: &currency,
-					text: &draft.balance,
-					signed: true,
-					id: None,
-					focus: Some(context.focus.balance),
-				}
-				.render(
-					move |key| {
-						typing.edit(|draft| {
-							draft.balance = amount_pad::press(&draft.balance, key, decimals);
-						});
-					},
-					move || next(),
-				)
-				.test_id("setup-balance-pad"),
+				field
+					.pad(
+						Pad {
+							label: "Balance right now",
+							focus: Some(context.focus.balance),
+							..Pad::default()
+						},
+						&draft.balance,
+						enter,
+						None,
+					)
+					.test_id("setup-balance-pad"),
 			)
 	};
-	let symbol = openbudget_money::currency_symbol_for_code(&currency);
+	let primary = primary_unless(waits, "Continue", {
+		let next = next.clone();
+		move || next()
+	});
+	if !draft.banks.is_empty() {
+		let body = View().class("gap-4 md:gap-5").children(bank);
+		return (body, Actions { primary, back });
+	}
+	// While a code is being typed there may be no currency to name.
+	let shows = chosen.map_or_else(String::new, |currency| {
+		format!(", in {}", currency.symbol.trim())
+	});
 
 	let body = View()
 		.class("gap-4 md:gap-5")
+		.children(bank.map(|bank| bank.child(label(En.setup_bank_or()).class("pt-4"))))
 		.child(name)
 		.children(problem_for(Field::AccountName))
-		.child(View().class("gap-1").child(label("Kind of account")).child(
-			calm_forms::radio_group("Kind of account", "flex-row flex-wrap gap-x-5", kinds),
+		.child(View().class("gap-2").child(label("Kind of account")).child(
+			calm_forms::radio_group(
+				"Kind of account",
+				"flex-row flex-wrap gap-x-3 gap-y-2",
+				kinds,
+			),
 		))
+		.child(currencies)
 		.child(balance)
-		.children(problem_for(Field::Balance))
+		.children(
+			navigation::table_width()
+				.then(balance_problem)
+				.flatten(),
+		)
 		.child(
 			Text(format!(
-				"What your bank shows today, in {symbol}. Owe money on a card? Make it a minus."
+				"What your bank shows today{shows}. Owe money on a card? Make it a minus."
 			))
 			.class("text-sm")
 			.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
 			calm::action("Skip, add accounts later")
+				.unavailable(waits)
 				.on_press(skip)
 				.class("self-start"),
 		);
-	(
-		body,
-		Actions {
-			primary: primary("Continue", move || next()),
-			back: Some(back_to(&context.navigation, Step::Budget)),
-		},
-	)
+	(body, Actions { primary, back })
 }
 
 /// Back to an earlier step, keeping everything typed.
@@ -1021,14 +1285,14 @@ fn group_editor(memory: &SetupMemory, currency: &str, group: usize, draft: &Grou
 
 /// Starts making the budget, or carries on after a stop.
 fn start(session: &Session, memory: &SetupMemory, navigation: &Navigation) {
-	if memory.running.get_untracked() {
+	if memory.running.get_untracked() || memory.is_linking() {
 		return;
 	}
 	let (session, memory, navigation) = (session.clone(), memory.clone(), navigation.clone());
 	tasks::spawn(async move {
 		let outcome = setup::run(&session, &memory).await;
 		if let setup::Outcome::Done(entity_id) = outcome {
-			memory.finish();
+			memory.finish(&session);
 			if matches!(navigation.current(), crate::routes::Route::Create(_)) {
 				// The last step: what the person wants their money to do,
 				// which they can skip straight to the plan.
@@ -1110,9 +1374,18 @@ fn making(
 		)));
 	} else if let Some((stopped, lost)) = failed {
 		let what = stopped.describe(draft);
-		let mut sentence = format!(
-			"Could not make {what}. Everything ticked is saved, and nothing you typed is lost."
-		);
+		let mut sentence = if draft.progress.no_rate {
+			format!(
+				"There is no exchange rate from {} to {} yet, so {what} was not made. Try again in \
+				 a few minutes. Everything ticked is saved, and nothing you typed is lost.",
+				draft.currency_of(CurrencyOf::Account),
+				draft.currency,
+			)
+		} else {
+			format!(
+				"Could not make {what}. Everything ticked is saved, and nothing you typed is lost."
+			)
+		};
 		if lost {
 			sentence.push_str(" If it was made after all, it is found and kept, not made twice.");
 		}
@@ -1122,11 +1395,12 @@ fn making(
 			move || start(&session, &memory, &navigation)
 		};
 		let open_as_is = draft.progress.entity_id.clone().map(|entity_id| {
+			let session = session.clone();
 			let memory = memory.clone();
 			let navigation = navigation.clone();
 			calm::action("Open the budget as it is")
 				.on_press(move || {
-					memory.finish();
+					memory.finish(&session);
 					navigation.replace(Plan::new(entity_id.clone()));
 				})
 				.class("self-start")

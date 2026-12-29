@@ -219,12 +219,17 @@ fn load(
 		if open_single {
 			// An unfinished setup carries on, and someone with no budget at
 			// all is set up rather than shown an empty list.
-			let unfinished = session
-				.setup()
-				.draft_untracked()
-				.is_some_and(|draft| draft.progress.started);
-			if unfinished {
-				navigation.replace(Create::at(Step::Categories));
+			let setup = session.setup();
+			setup.resume(&session);
+			let unfinished = setup.draft_untracked().and_then(|draft| {
+				if draft.progress.started {
+					Some(Step::Categories)
+				} else {
+					draft.budget_fixed().then_some(Step::Money)
+				}
+			});
+			if let Some(step) = unfinished {
+				navigation.replace(Create::at(step));
 				return;
 			}
 			if budgets.is_empty() {

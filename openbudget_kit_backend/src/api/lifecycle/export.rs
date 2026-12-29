@@ -1180,7 +1180,27 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 		key: "taxProfiles",
 		table: "tax_profile",
 		scope: Scope::Budget,
-		columns: &[("profile_json", J), ("created_at", W), ("updated_at", W)],
+		columns: &[
+			("country_code", T),
+			("profile_json", J),
+			("created_at", W),
+			("updated_at", W),
+		],
+	},
+	// Where the budget pays tax: empty until someone has said. The main one
+	// is the budget's own `countryCode`.
+	Section {
+		key: "taxCountries",
+		table: "tax_country",
+		scope: Scope::Budget,
+		columns: &[
+			("country_code", T),
+			("basis", T),
+			("starts_on", W),
+			("ends_on", W),
+			("created_at", W),
+			("updated_at", W),
+		],
 	},
 	Section {
 		key: "payeeRules",

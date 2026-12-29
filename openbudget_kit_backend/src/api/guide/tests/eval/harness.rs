@@ -369,6 +369,7 @@ impl EvalHarness {
 				"countryCode": fixture.country_code,
 				"baseCurrencyCode": fixture.currency_code,
 				"timeZone": fixture.time_zone,
+				"taxCountries": [{"countryCode": fixture.country_code}],
 			}),
 		)
 		.await;

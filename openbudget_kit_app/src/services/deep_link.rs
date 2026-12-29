@@ -11,6 +11,7 @@
 use crate::routes::Accounts;
 use crate::routes::Connect;
 use crate::routes::ConnectMonzo;
+use crate::routes::Create;
 use crate::routes::Join;
 use crate::routes::More;
 use crate::routes::Plans;
@@ -35,19 +36,16 @@ const MAX_ID_BYTES: usize = 64;
 /// The Plaid return sheet, as the server's completion redirect names it.
 const BANK_RETURN: &str = "bank-return";
 
-/// This app's web origins: where invite links and the pages that come back
-/// from bank linking and checkout live. The production web app, the API
-/// origin native builds talk to, staging, and the origin a build was
-/// configured with.
-pub(crate) fn origins() -> Vec<String> {
-	let mut origins = vec![
-		"https://app.openbudget.app".to_owned(),
-		openbudget_api::PRODUCTION_API_ORIGIN.to_owned(),
-		openbudget_api::STAGING_API_URL
-			.trim_end_matches('/')
-			.to_owned(),
-	];
-	if let Some(configured) = option_env!("OPENBUDGET_KIT_URL")
+/// The web origins whose links this app opens: OpenBudget's own address, and
+/// the one a self-hosted build was given in `OPENBUDGET_KIT_URL`.
+#[cfg(all(target_arch = "wasm32", feature = "native", not(feature = "web")))]
+fn origins() -> Vec<String> {
+	trusted(option_env!("OPENBUDGET_KIT_URL"))
+}
+
+fn trusted(configured: Option<&str>) -> Vec<String> {
+	let mut origins = vec![openbudget_api::WEB_ORIGIN.to_owned()];
+	if let Some(configured) = configured
 		.map(|url| url.trim().trim_end_matches('/').to_ascii_lowercase())
 		.filter(|url| url.starts_with("https://"))
 		&& !origins.contains(&configured)
@@ -90,6 +88,14 @@ pub(crate) fn route_for(link: &str, origins: &[String]) -> Option<Route> {
 				code: Some(code.to_owned()),
 				state: Some(state.to_owned()),
 			}))
+		}
+		// Hosted Link's return to budget setup. The budget and the link are
+		// in the app's own memory, so the link carries only the two words.
+		["entities", "create"] => {
+			let back = Create::bank_return();
+			(param(query, "step")? == back.step.as_deref()?
+				&& param(query, "bank")? == back.bank.as_deref()?)
+			.then_some(Route::Create(back))
 		}
 		["budgets", entity, "accounts"] => {
 			let entity = id(entity)?;
@@ -298,11 +304,13 @@ mod tests {
 
 	use super::*;
 
+	/// A domain that is not OpenBudget's. Written in two parts so CI can
+	/// refuse the whole name everywhere.
+	const NOT_OURS: &str = concat!("openbudget", ".app");
+
+	/// What a build with no address of its own trusts.
 	fn allowed() -> Vec<String> {
-		vec![
-			"https://app.openbudget.app".to_owned(),
-			"https://api-staging.openbudget.app".to_owned(),
-		]
+		trusted(None)
 	}
 
 	fn href(link: &str) -> Option<String> {
@@ -310,24 +318,61 @@ mod tests {
 	}
 
 	#[test]
-	fn the_configured_origins_hold_production_staging_and_the_api() {
-		let origins = origins();
-		assert!(origins.contains(&"https://app.openbudget.app".to_owned()));
-		assert!(origins.contains(&"https://api-staging.openbudget.app".to_owned()));
-		assert!(origins.contains(&openbudget_api::PRODUCTION_API_ORIGIN.to_owned()));
-		assert!(origins.iter().all(|origin| origin.starts_with("https://")));
+	fn only_openbudgets_own_address_and_a_configured_one_are_trusted() {
+		assert_eq!(trusted(None), ["https://openbudget.fun"]);
+		for ignored in ["", "  ", "http://budget.example.com", "https://openbudget.fun/"] {
+			assert_eq!(trusted(Some(ignored)), ["https://openbudget.fun"], "{ignored}");
+		}
+		assert_eq!(
+			trusted(Some(" https://Budget.example.com/ ")),
+			["https://openbudget.fun", "https://budget.example.com"]
+		);
 	}
 
 	#[test]
-	fn invites_open_join_from_the_scheme_and_each_origin() {
+	fn an_invite_made_by_a_build_with_no_setting_opens_in_the_app() {
+		let link = format!("{}/join?invite=abc", crate::services::web_origin(None));
+		assert!(matches!(route_for(&link, &allowed()), Some(Route::Join(_))));
+	}
+
+	#[test]
+	fn android_hands_over_links_from_the_same_address() {
+		let manifest = include_str!("../../../android/app/src/main/AndroidManifest.xml");
+		let hosts: Vec<_> = manifest
+			.split("android:host=\"")
+			.skip(1)
+			.filter_map(|rest| rest.split('"').next())
+			.map(|host| format!("https://{host}"))
+			.collect();
+		assert_eq!(hosts, [openbudget_api::WEB_ORIGIN]);
+	}
+
+	#[test]
+	fn the_domain_that_is_not_ours_is_refused() {
+		for host in ["", "app.", "APP.", "api.", "api-staging.", "www."] {
+			for path in [
+				"join?invite=abc",
+				"join/abc",
+				"connect?request=abc",
+				"budgets/0b6f-12/accounts?sheet=bank-return",
+				"entities/create?step=money&bank=return",
+				"budgets/0b6f-12/more/plans?checkout=success",
+			] {
+				let link = format!("https://{host}{NOT_OURS}/{path}");
+				assert_eq!(route_for(&link, &allowed()), None, "{link}");
+			}
+		}
+	}
+
+	#[test]
+	fn invites_open_join_from_the_scheme_and_the_web_address() {
 		for link in [
-			"https://app.openbudget.app/join?invite=abc_DEF-123",
-			"https://APP.openbudget.app/join?invite=abc_DEF-123",
-			"https://app.openbudget.app:443/join?invite=abc_DEF-123",
-			"https://app.openbudget.app/join/abc_DEF-123",
-			"https://app.openbudget.app/join/abc_DEF-123/",
-			"https://api-staging.openbudget.app/join?invite=abc_DEF-123",
-			"https://app.openbudget.app/join?utm=x&invite=abc_DEF-123#top",
+			"https://openbudget.fun/join?invite=abc_DEF-123",
+			"https://OpenBudget.fun/join?invite=abc_DEF-123",
+			"https://openbudget.fun:443/join?invite=abc_DEF-123",
+			"https://openbudget.fun/join/abc_DEF-123",
+			"https://openbudget.fun/join/abc_DEF-123/",
+			"https://openbudget.fun/join?utm=x&invite=abc_DEF-123#top",
 			"openbudget://join?invite=abc_DEF-123",
 			"openbudget:///join?invite=abc_DEF-123",
 			"OpenBudget://join/abc_DEF-123",
@@ -351,12 +396,12 @@ mod tests {
 			}))
 		);
 		assert_eq!(
-			href("https://app.openbudget.app/budgets/0b6f-12/accounts?sheet=bank-return")
+			href("https://openbudget.fun/budgets/0b6f-12/accounts?sheet=bank-return")
 				.as_deref(),
 			Some("/budgets/0b6f-12/accounts?sheet=bank-return")
 		);
 		assert_eq!(
-			href("https://app.openbudget.app/budgets/0b6f-12/more").as_deref(),
+			href("https://openbudget.fun/budgets/0b6f-12/more").as_deref(),
 			Some("/budgets/0b6f-12/more")
 		);
 		assert_eq!(
@@ -366,9 +411,51 @@ mod tests {
 	}
 
 	#[test]
+	fn bank_linking_comes_back_to_setup_only_from_its_own_address() {
+		for link in [
+			"https://openbudget.fun/entities/create?step=money&bank=return",
+			"https://OPENBUDGET.fun/entities/create?bank=return&step=money",
+			"https://openbudget.fun:443/entities/create/?step=money&bank=return",
+			"https://openbudget.fun/entities/create?utm=x&step=money&bank=return#done",
+			"openbudget://entities/create?step=money&bank=return",
+			"openbudget:///entities/create?step=money&bank=return",
+		] {
+			assert_eq!(
+				href(link).as_deref(),
+				Some("/entities/create?step=money&bank=return"),
+				"{link}"
+			);
+		}
+		for link in [
+			"https://openbudget.fun/entities/create",
+			"https://openbudget.fun/entities/create?step=money",
+			"https://openbudget.fun/entities/create?bank=return",
+			"https://openbudget.fun/entities/create?step=categories&bank=return",
+			"https://openbudget.fun/entities/create?step=money&bank=returned",
+			"https://openbudget.fun/entities/create?step=money&bank=Return",
+			"https://openbudget.fun/entities/create?step=money&bank=",
+			"https://openbudget.fun/entities/create?step=money&bank=return&bank=return",
+			"https://openbudget.fun/entities/create?step=money&step=money&bank=return",
+			"https://openbudget.fun/entities/create?step=money&sheet=bank-return",
+			"https://openbudget.fun/entities/create?step=money&bank=return%20",
+			"https://openbudget.fun/entities/create/money?bank=return",
+			"https://openbudget.fun/entities?step=money&bank=return",
+			"https://openbudget.fun/entities/../entities/create?step=money&bank=return",
+			"https://openbudget.fun/entities/%63reate?step=money&bank=return",
+			"https://evil.example/entities/create?step=money&bank=return",
+			"https://openbudget.fun.evil.example/entities/create?step=money&bank=return",
+			"https://user@openbudget.fun/entities/create?step=money&bank=return",
+			"http://openbudget.fun/entities/create?step=money&bank=return",
+			"openbudget://entities/create?step=money&bank=return\n",
+		] {
+			assert_eq!(route_for(link, &allowed()), None, "{link}");
+		}
+	}
+
+	#[test]
 	fn checkout_returns_open_the_plan_page_with_only_the_known_words() {
 		assert_eq!(
-			href("https://app.openbudget.app/budgets/0b6f-12/more/plans?checkout=success").as_deref(),
+			href("https://openbudget.fun/budgets/0b6f-12/more/plans?checkout=success").as_deref(),
 			Some("/budgets/0b6f-12/more/plans?checkout=success")
 		);
 		assert_eq!(
@@ -392,13 +479,15 @@ mod tests {
 	fn other_hosts_lookalikes_and_ports_are_ignored() {
 		for link in [
 			"https://evil.example/join?invite=abc",
-			"https://app.openbudget.app.evil.example/join?invite=abc",
-			"https://evil.example/app.openbudget.app/join?invite=abc",
-			"https://openbudget.app/join?invite=abc",
-			"https://xapp.openbudget.app/join?invite=abc",
-			"https://app.openbudget.app:8443/join?invite=abc",
-			"https://app.openbudget.app./join?invite=abc",
-			"https:app.openbudget.app/join?invite=abc",
+			"https://openbudget.fun.evil.example/join?invite=abc",
+			"https://evil.example/openbudget.fun/join?invite=abc",
+			"https://fun/join?invite=abc",
+			"https://app.openbudget.fun/join?invite=abc",
+			"https://www.openbudget.fun/join?invite=abc",
+			"https://xopenbudget.fun/join?invite=abc",
+			"https://openbudget.fun:8443/join?invite=abc",
+			"https://openbudget.fun./join?invite=abc",
+			"https:openbudget.fun/join?invite=abc",
 			"https:///join?invite=abc",
 		] {
 			assert_eq!(route_for(link, &allowed()), None, "{link}");
@@ -408,15 +497,15 @@ mod tests {
 	#[test]
 	fn other_schemes_are_ignored() {
 		for link in [
-			"http://app.openbudget.app/join?invite=abc",
-			"javascript://app.openbudget.app/join?invite=abc",
+			"http://openbudget.fun/join?invite=abc",
+			"javascript://openbudget.fun/join?invite=abc",
 			"file:///join?invite=abc",
 			"data:text/html,join",
 			"intent://join?invite=abc#Intent;scheme=openbudget;end",
 			"com.openbudget.app:/auth/native/return?code=abc",
 			"openbudgetx://join?invite=abc",
 			"openbudget:join?invite=abc",
-			"//app.openbudget.app/join?invite=abc",
+			"//openbudget.fun/join?invite=abc",
 			"/join?invite=abc",
 		] {
 			assert_eq!(route_for(link, &allowed()), None, "{link}");
@@ -426,9 +515,9 @@ mod tests {
 	#[test]
 	fn embedded_credentials_are_refused() {
 		for link in [
-			"https://user:pass@app.openbudget.app/join?invite=abc",
-			"https://app.openbudget.app@evil.example/join?invite=abc",
-			"https://@app.openbudget.app/join?invite=abc",
+			"https://user:pass@openbudget.fun/join?invite=abc",
+			"https://openbudget.fun@evil.example/join?invite=abc",
+			"https://@openbudget.fun/join?invite=abc",
 			"openbudget://user@join?invite=abc",
 			"openbudget://join:80?invite=abc",
 		] {
@@ -439,20 +528,20 @@ mod tests {
 	#[test]
 	fn path_traversal_and_escapes_are_refused() {
 		for link in [
-			"https://app.openbudget.app/join/../budgets/x/more",
-			"https://app.openbudget.app/budgets/../join?invite=abc",
-			"https://app.openbudget.app/./join?invite=abc",
-			"https://app.openbudget.app//join?invite=abc",
-			"https://app.openbudget.app/join/%2e%2e",
-			"https://app.openbudget.app/%6Aoin?invite=abc",
-			"https://app.openbudget.app/join/..",
-			"https://app.openbudget.app/join/.hidden",
-			"https://app.openbudget.app/join?invite=..%2Fbudgets",
-			"https://app.openbudget.app/join?invite=a/b",
-			"https://app.openbudget.app/budgets/a%2Fb/more",
-			"https://app.openbudget.app/budgets/../more",
+			"https://openbudget.fun/join/../budgets/x/more",
+			"https://openbudget.fun/budgets/../join?invite=abc",
+			"https://openbudget.fun/./join?invite=abc",
+			"https://openbudget.fun//join?invite=abc",
+			"https://openbudget.fun/join/%2e%2e",
+			"https://openbudget.fun/%6Aoin?invite=abc",
+			"https://openbudget.fun/join/..",
+			"https://openbudget.fun/join/.hidden",
+			"https://openbudget.fun/join?invite=..%2Fbudgets",
+			"https://openbudget.fun/join?invite=a/b",
+			"https://openbudget.fun/budgets/a%2Fb/more",
+			"https://openbudget.fun/budgets/../more",
 			"openbudget://../join?invite=abc",
-			"https://app.openbudget.app/join\\..\\budgets?invite=abc",
+			"https://openbudget.fun/join\\..\\budgets?invite=abc",
 		] {
 			assert_eq!(route_for(link, &allowed()), None, "{link}");
 		}
@@ -486,7 +575,7 @@ mod tests {
 			" openbudget://join?invite=abc",
 			"openbudget://join?invite=ab c",
 			"openbudget://jöin?invite=abc",
-			"https://app.openbudget.app/join?invite=abc\t",
+			"https://openbudget.fun/join?invite=abc\t",
 			"",
 		] {
 			assert_eq!(route_for(link, &allowed()), None, "{link:?}");
@@ -502,8 +591,8 @@ mod tests {
 			"openbudget://budgets/home/more/invoices",
 			"openbudget://login",
 			"openbudget://auth/native/return?code=abc",
-			"https://app.openbudget.app/",
-			"https://app.openbudget.app",
+			"https://openbudget.fun/",
+			"https://openbudget.fun",
 			"openbudget://",
 		] {
 			assert_eq!(route_for(link, &allowed()), None, "{link}");
