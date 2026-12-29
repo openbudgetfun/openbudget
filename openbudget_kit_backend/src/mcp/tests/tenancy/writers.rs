@@ -10,9 +10,11 @@ use openbudget_db::AccountValuation;
 use openbudget_db::AgentProposal;
 use openbudget_db::AuditEvent;
 use openbudget_db::Category;
+use openbudget_db::Entity;
 use openbudget_db::EntityMember;
 use openbudget_db::Envelope;
 use openbudget_db::RecurringTransaction;
+use openbudget_db::TransactionRule;
 use openbudget_db::Transfer;
 use openbudget_money::MAX_SAFE_MINOR;
 
@@ -1107,7 +1109,70 @@ async fn mcp_files_payments_only_at_the_level_that_may_body() {
 	let filed = called(&w, token, "file_payments", filing.clone()).await;
 	assert_eq!(filed["filedCount"], 1);
 	assert_eq!(envelope_of(&late).await, food.as_str());
-	assert_eq!(called(&w, token, "file_payments", filing).await["filedCount"], 0);
+	assert_eq!(called(&w, token, "file_payments", filing.clone()).await["filedCount"], 0);
+
+	// The app said yes to its own suggestion, so that is its choice too.
+	let mark_of = async |id: &str| {
+		called(&w, token, "get_transaction", json!({"transactionId":id})).await["lines"][0]["filing"].clone()
+	};
+	for id in [&first, &second, &late] {
+		assert_eq!(mark_of(id).await, "app");
+	}
+
+	// Remembering another envelope says which rule it replaces, and one that is
+	// off is said to come back on.
+	let fun = envelope(&w, "Fun").await;
+	let rule = TransactionRule::query()
+		.filter(|r| r.entity_id.eq(uuid::<Entity>(eid)))
+		.one(&w.db)
+		.await
+		.unwrap();
+	let mut waiting = Vec::new();
+	for (to, enabled, said) in [
+		(&fun, true, " This replaces the rule for Food."),
+		(&food, false, " This turns the payee's rule back on."),
+		(&food, true, ""),
+	] {
+		TransactionRule::update()
+			.filter(|r| r.id.eq(rule.id))
+			.set(|r| r.enabled, false)
+			.run(&w.db)
+			.await
+			.unwrap();
+		waiting.push(bought(-900).await);
+		TransactionRule::update()
+			.filter(|r| r.id.eq(rule.id))
+			.set(|r| r.enabled, enabled)
+			.run(&w.db)
+			.await
+			.unwrap();
+		let mut suggestion = filing.clone();
+		suggestion["envelopeId"] = json!(to);
+		suggestion["reason"] = json!("Test");
+		suggestion["remember"] = json!(true);
+		let proposed = called(&w, token, "propose_file_payments", suggestion).await;
+		let summary = proposed["summary"].as_str().unwrap();
+		assert!(summary.ends_with(&format!(", and later ones too.{said}")), "{summary}");
+		if to == &fun {
+			// The person's own yes leaves no mark.
+			crate::api::guide::proposals::apply(
+				&w.state,
+				user,
+				uuid(proposed["proposalId"].as_str().unwrap()),
+				crate::api::guide::proposals::AppliedBy::Person,
+			)
+			.await
+			.unwrap();
+			assert_eq!(envelope_of(&waiting[0]).await, fun.as_str());
+			assert!(mark_of(&waiting[0]).await.is_null());
+			TransactionRule::update()
+				.filter(|r| r.id.eq(rule.id))
+				.set(|r| r.envelope_id, uuid(&food))
+				.run(&w.db)
+				.await
+				.unwrap();
+		}
+	}
 }
 
 #[test]

@@ -20,8 +20,8 @@ pub const DAYS: u32 = 3;
 /// purchase, and a large mistake costs the most.
 pub const STRETCH: i64 = 2;
 
-/// How a payee's earlier payments were filed. Payments OpenBudget filed are
-/// left out: it never learns from itself.
+/// How a payee's earlier payments were filed. Payments OpenBudget or a
+/// connected app filed are left out: only the person's own choices count.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Past<E> {
 	/// Whether there is a payee at all. Payments that share only a description
@@ -58,7 +58,9 @@ impl<E> Default for Past<E> {
 /// payee filed for them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule<E> {
-	pub envelope: E,
+	/// None when the envelope is hidden or gone: money must not go where the
+	/// person cannot see it.
+	pub envelope: Option<E>,
 	pub enabled: bool,
 }
 
@@ -108,11 +110,13 @@ pub enum Why {
 /// Where the next payment to a payee with this `past` goes.
 #[must_use]
 pub fn decide<E: Copy>(past: &Past<E>) -> Decision<E> {
-	if let Some(rule) = past.rule
-		&& rule.enabled
+	if let Some(Rule {
+		envelope: Some(envelope),
+		enabled: true,
+	}) = past.rule
 	{
 		return Decision::File {
-			envelope: rule.envelope,
+			envelope,
 			why: Why::Rule,
 			up_to_minor: i64::MAX,
 		};
@@ -141,7 +145,7 @@ pub fn decide<E: Copy>(past: &Past<E>) -> Decision<E> {
 	}
 	let suggested = past
 		.rule
-		.map(|rule| (rule.envelope, Why::RuleOff))
+		.and_then(|rule| Some((rule.envelope?, Why::RuleOff)))
 		.or_else(|| {
 			let (payee, envelope) = past.similar.clone()?;
 			Some((envelope, Why::Similar { payee }))
@@ -277,7 +281,7 @@ mod tests {
 		};
 		let off = Past {
 			rule: Some(Rule {
-				envelope: FUN,
+				envelope: Some(FUN),
 				enabled: false,
 			}),
 			..sure.clone()
@@ -301,7 +305,7 @@ mod tests {
 	fn a_rule_that_is_on_always_wins() {
 		let past = Past {
 			rule: Some(Rule {
-				envelope: FUN,
+				envelope: Some(FUN),
 				enabled: true,
 			}),
 			taken_back: 4,
@@ -316,6 +320,35 @@ mod tests {
 				up_to_minor: i64::MAX
 			}
 		);
+	}
+
+	#[test]
+	fn a_rule_for_an_envelope_out_of_sight_files_nothing() {
+		let hidden = |enabled| {
+			Some(Rule {
+				envelope: None,
+				enabled,
+			})
+		};
+		for enabled in [true, false] {
+			let alone = Past {
+				rule: hidden(enabled),
+				..past(Vec::new())
+			};
+			assert_eq!(decide(&alone), Decision::Unsure);
+			// What the person can see is still worth offering, never sure.
+			let elsewhere = Past {
+				rule: hidden(enabled),
+				..past(vec![filed(FOOD, 5, 5)])
+			};
+			assert_eq!(
+				decide(&elsewhere),
+				Decision::Suggest {
+					envelope: FOOD,
+					why: Why::Filed { times: 5, of: 5 }
+				}
+			);
+		}
 	}
 
 	#[test]

@@ -118,6 +118,12 @@ pub struct ProposalFilePayments {
 	/// Whether later payments to the payee go there by themselves.
 	#[serde(default)]
 	pub remember: bool,
+	/// The envelope of the payee's rule that remembering replaces.
+	#[serde(default)]
+	pub replaces_rule_for: Option<String>,
+	/// Whether remembering turns on a rule that is off.
+	#[serde(default)]
+	pub turns_rule_on: bool,
 	#[serde(default)]
 	pub reason: Option<String>,
 }
@@ -276,7 +282,7 @@ mod tests {
 	fn reads_a_proposal_to_file_payments() {
 		let proposal: AgentProposal = serde_json::from_value(serde_json::json!({
 			"id": "p4", "userId": "u", "entityId": "e", "kind": "filePayments",
-			"payloadJson": "{\"entityId\":\"e\",\"payeeId\":\"t\",\"envelopeId\":\"g\",\"envelopeName\":\"Groceries\",\"name\":\"TESCO\",\"count\":14,\"remember\":true,\"asOf\":\"2026-12-29T10:00:00Z\",\"reason\":\"You buy food there\"}",
+			"payloadJson": "{\"entityId\":\"e\",\"payeeId\":\"t\",\"envelopeId\":\"g\",\"envelopeName\":\"Groceries\",\"name\":\"TESCO\",\"count\":14,\"remember\":true,\"replacesRuleFor\":\"Fun\",\"asOf\":\"2026-12-29T10:00:00Z\",\"reason\":\"You buy food there\"}",
 			"summary": "Put 14 payments to TESCO in Groceries, and later ones too.", "status": "pending"
 		}))
 		.unwrap();
@@ -286,6 +292,8 @@ mod tests {
 		assert_eq!((filing.name.as_str(), filing.count), ("TESCO", 14));
 		assert_eq!(filing.envelope_name, "Groceries");
 		assert!(filing.remember);
+		assert_eq!(filing.replaces_rule_for.as_deref(), Some("Fun"));
+		assert!(!filing.turns_rule_on);
 	}
 
 	#[test]

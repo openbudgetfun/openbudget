@@ -197,6 +197,8 @@ pub(in crate::api) struct Register {
 	user: User,
 	/// Whether this only reads: such a register has no balance to write.
 	read: bool,
+	/// Whether a connected AI app is asking, and not the person.
+	by_app: bool,
 	books: HashMap<Book, Entity>,
 	changes: Vec<Change>,
 	deltas: HashMap<Bank, i128>,
@@ -454,6 +456,7 @@ impl Register {
 			tx,
 			user,
 			read,
+			by_app: false,
 			books,
 			#[cfg(test)]
 			view_reads: Default::default(),
@@ -538,7 +541,30 @@ pub(super) async fn dispatch(
 ///
 /// Whatever the route answers for the same arguments.
 pub(crate) async fn call(state: &BackendState, user: User, endpoint: &str, m: &str, v: &Value) -> Result<Value> {
+	call_for(state, user, false, endpoint, m, v).await
+}
+
+/// Files payments as `sorting/file` does, for a connected AI app that decided
+/// by itself. They are marked as its choice, so they say nothing about where
+/// the person puts a payee and can be taken back.
+///
+/// # Errors
+///
+/// Whatever the route answers for the same arguments.
+pub(crate) async fn file_by_app(state: &BackendState, user: User, v: &Value) -> Result<Value> {
+	call_for(state, user, true, "sorting", "file", v).await
+}
+
+async fn call_for(
+	state: &BackendState,
+	user: User,
+	by_app: bool,
+	endpoint: &str,
+	m: &str,
+	v: &Value,
+) -> Result<Value> {
 	let mut r = Register::start(state, user, endpoint, m, v).await?;
+	r.by_app = by_app;
 	let result = Box::pin(r.run(endpoint, m, v)).await;
 	let mut missing = std::mem::take(&mut r.missing_rates);
 	let result = match result {
@@ -604,6 +630,7 @@ impl Register {
 			tx,
 			user,
 			read: false,
+			by_app: false,
 			books: HashMap::from([(e.id, e)]),
 			changes: vec![],
 			deltas: HashMap::new(),

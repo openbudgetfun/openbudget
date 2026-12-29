@@ -1514,7 +1514,7 @@
     {
       "name": "propose_file_payments",
       "title": "Suggest an envelope for payments",
-      "description": "Propose putting one payee's payments from list_unsorted in an envelope. This does not file anything; the user applies the proposal.",
+      "description": "Propose putting one payee's payments from list_unsorted in an envelope. This does not file anything; the user applies the proposal. With remember, applying it replaces the payee's earlier rule, or turns one that is off back on; the answer says so.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2447,7 +2447,7 @@
     {
       "name": "file_payments",
       "title": "File payments",
-      "description": "Put one payee's payments from list_unsorted in an envelope. Payments that already have one, and split, transferred or locked ones, stay as they are. A reconciled payment can be filed: its amount, date and reconciled mark do not change.",
+      "description": "Put one payee's payments from list_unsorted in an envelope. Payments that already have one, and split, transferred or locked ones, stay as they are. A reconciled payment can be filed: its amount, date and reconciled mark do not change. A payment the person took back out of an envelope is skipped: it waits for them. The payments are marked as filed by an app, and the person can take them back. With remember, this replaces the payee's earlier rule, or turns one that is off back on, and the earlier rule is not kept.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2498,7 +2498,7 @@
       "annotations": {
         "title": "File payments",
         "readOnlyHint": false,
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false
       },

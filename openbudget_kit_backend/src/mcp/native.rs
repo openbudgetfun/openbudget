@@ -460,7 +460,7 @@ async fn dispatch(call: Call<'_>, name: &str, mut args: Value) -> Result<Value, 
 		"apply_proposal" => {
 			call.require_write()?;
 			let id = proposal_arg(&call, &args).await?;
-			let proposal = guide::proposals::apply(call.state, call.user, id).await?;
+			let proposal = guide::proposals::apply(call.state, call.user, id, guide::proposals::AppliedBy::App).await?;
 			Ok(resolved(&proposal, "Applied"))
 		}
 		"dismiss_proposal" => {

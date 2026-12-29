@@ -160,8 +160,8 @@ async fn every_owned_budget_comes_in_the_earlier_per_budget_format() {
 	}
 }
 
-/// The account export says which payments OpenBudget filed and which the
-/// person took back, beside the earlier format and never inside it.
+/// The account export says which payments OpenBudget or an app filed and which
+/// the person took back, beside the earlier format and never inside it.
 #[tokio::test]
 async fn what_was_filed_without_asking_is_marked_beside_the_earlier_format() {
 	let state = new_state().await;
@@ -209,13 +209,25 @@ async fn what_was_filed_without_asking_is_marked_beside_the_earlier_format() {
 	)
 	.await;
 
+	let asked = pay("2026-06-24", None).await["transaction"]["id"].clone();
+	let payee = openbudget_db::Payee::query()
+		.filter(|p| p.entity_id.eq(entity_id))
+		.one(&state.db)
+		.await
+		.unwrap();
+	let args = json!({"entityId": entity_id, "payeeId": payee.id, "envelopeId": groceries.id});
+	Box::pin(crate::api::budget::file_by_app(&state, owner.user, &args))
+		.await
+		.unwrap();
+
 	let document = download(&state, &link(&state, &owner).await).await;
 	let budget = &document["budgets"][0];
 	let marks = budget["filings"].as_array().unwrap();
-	assert_eq!(marks.len(), 2, "the person's own filings carry no mark: {marks:?}");
+	assert_eq!(marks.len(), 3, "the person's own filings carry no mark: {marks:?}");
 	let mark = |id: &Value| marks.iter().find(|m| m["transactionId"] == *id).unwrap();
 	assert_eq!(mark(&kept)["filing"], "history");
 	assert_eq!(mark(&kept)["envelopeId"], json!(groceries.id));
+	assert_eq!(mark(&asked)["filing"], "app");
 	assert_eq!(mark(&back)["filing"], "undone");
 	assert_eq!(mark(&back)["envelopeId"], Value::Null);
 

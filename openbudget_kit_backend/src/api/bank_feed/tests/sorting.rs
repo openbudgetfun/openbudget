@@ -672,6 +672,156 @@ pub(super) async fn a_reconciled_payment_is_sorted_without_unlocking_it(b: Book)
 	assert_eq!(settled().await, before);
 }
 
+/// What a connected AI app files is marked as its own. It never makes a payee
+/// known, it can be taken back like the rest, and an app does not file again
+/// what the person took back.
+pub(super) async fn what_an_app_filed_is_not_the_persons_choice(b: Book) {
+	let account = b.account("Everyday", Some((900_000, 200))).await;
+	let (food, fun) = (b.envelope("Groceries").await, b.envelope("Fun").await);
+	let mut made = Vec::new();
+	for ago in [150, 140, 130] {
+		made.push(b.paid(&account, ago, -2_000, "TESCO", None).await);
+	}
+	let payee = b.payee_id("TESCO").await;
+	let by_app = async |envelope: &str| {
+		let args = json!({"entityId": b.entity, "payeeId": payee, "envelopeId": envelope});
+		Box::pin(crate::api::budget::file_by_app(&b.state, b.user, &args))
+			.await
+			.unwrap()
+	};
+	assert_eq!(by_app(&fun).await["filedCount"], 3);
+	for id in &made {
+		assert_eq!(b.place(id).await, by(&fun, "app"));
+	}
+
+	// Three days in one envelope, and still nothing the person said.
+	let bank = Bank::holding(0, &[("next", 1, -2_000, "TESCO")]);
+	b.link(&bank, &account).await;
+	assert_eq!(b.bank_place("next").await, NOWHERE);
+	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 0);
+	assert_eq!(b.group("TESCO").await["suggestion"], Value::Null);
+	let rules = b
+		.ok(
+			"transactionRule",
+			"suggest",
+			json!({"entityId": b.entity}),
+		)
+		.await;
+	assert_eq!(rules, json!([]));
+
+	// It is among what was filed for the person, and one press undoes it.
+	let query = json!({"query": {"entityId": b.entity, "filedAutomatically": true}});
+	let shown = b.ok("transaction", "list", query).await;
+	assert_eq!(shown["items"].as_array().unwrap().len(), 3);
+	assert_eq!(b.unsorted().await["filedCount"], 3);
+	assert_eq!(b.sorting("undo", json!({})).await["undoneCount"], 3);
+	assert_eq!(b.spent(&fun).await.0, 0);
+	let again = by_app(&fun).await;
+	assert_eq!(
+		(&again["filedCount"], &again["skippedCount"]),
+		(&json!(1), &json!(3)),
+		"what the person took back waits for them"
+	);
+	for id in &made {
+		assert_eq!(b.place(id).await, taken_back());
+	}
+
+	// The person's own choice counts, over the same payments.
+	b.sorting("file", json!({"payeeId": payee, "envelopeId": food}))
+		.await;
+	for id in &made {
+		assert_eq!(b.place(id).await, theirs(&food));
+	}
+	assert_eq!(b.bank_place("next").await, by(&fun, "app"));
+	let later = b.paid(&account, 0, -2_000, "TESCO", None).await;
+	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 1);
+	assert_eq!(b.place(&later).await, by(&food, "history"));
+}
+
+/// A rule whose envelope, or its group, is hidden leaves payments waiting and
+/// is not offered: the money would go where the person cannot see it. An entry
+/// they type themselves follows the rule as before.
+pub(super) async fn a_rule_for_a_hidden_envelope_files_nothing(b: Book) {
+	let account = b.account("Everyday", Some((900_000, 200))).await;
+	let (fitness, films) = (b.envelope("Fitness").await, b.envelope("Films").await);
+	b.paid(&account, 150, -100, "Gym", Some(&fitness)).await;
+	b.paid(&account, 150, -100, "Cinema", Some(&films)).await;
+	b.rule("Gym", &fitness, true).await;
+	b.rule("Cinema", &films, true).await;
+	let hide = async |hidden: bool| {
+		Envelope::update()
+			.filter(|e| e.id.eq(parse_id::<Envelope>(&fitness, "id").unwrap()))
+			.set(|e| e.is_hidden, hidden)
+			.run(&b.state.db)
+			.await
+			.unwrap();
+		openbudget_db::Category::update()
+			.filter(|c| c.entity_id.eq(b.entity) & c.name.eq("Films group".to_owned()))
+			.set(|c| c.is_hidden, hidden)
+			.run(&b.state.db)
+			.await
+			.unwrap();
+	};
+	hide(true).await;
+	let bank = Bank::holding(
+		0,
+		&[("gym", 1, -2_000, "Gym"), ("cinema", 1, -2_000, "Cinema")],
+	);
+	b.link(&bank, &account).await;
+	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 0);
+	for (id, name) in [("gym", "Gym"), ("cinema", "Cinema")] {
+		assert_eq!(b.bank_place(id).await, NOWHERE, "{name}");
+		let group = b.group(name).await;
+		assert_eq!(
+			(&group["suggestion"], &group["readyCount"]),
+			(&Value::Null, &json!(0)),
+			"{name}"
+		);
+	}
+	assert_eq!(b.unsorted().await["readyCount"], 0);
+	let typed = b.paid(&account, 0, -300, "Gym", None).await;
+	assert_eq!(b.place(&typed).await, by(&fitness, "rule"));
+
+	// In sight again, the rules go on.
+	hide(false).await;
+	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 2);
+	assert_eq!(b.bank_place("gym").await, by(&fitness, "rule"));
+	assert_eq!(b.bank_place("cinema").await, by(&films, "rule"));
+}
+
+/// Three payments at different times of one day are one day.
+pub(super) async fn days_are_counted_by_the_calendar(b: Book) {
+	let account = b.account("Everyday", Some((900_000, 200))).await;
+	let food = b.envelope("Groceries").await;
+	for hour in [1, 9, 17] {
+		let id = b.paid(&account, 100, -2_000, "TESCO", Some(&food)).await;
+		Transaction::update()
+			.filter(|t| t.id.eq(parse_id::<Transaction>(&id, "id").unwrap()))
+			.set(|t| t.date, b.day(100) + chrono::Duration::hours(hour))
+			.run(&b.state.db)
+			.await
+			.unwrap();
+	}
+	let bank = Bank::holding(0, &[("next", 1, -2_000, "TESCO")]);
+	b.link(&bank, &account).await;
+	assert_eq!(b.bank_place("next").await, NOWHERE);
+	let suggestion = b.group("TESCO").await["suggestion"].clone();
+	assert_eq!(
+		(&suggestion["reason"], &suggestion["sure"]),
+		(
+			&json!("You put all 3 earlier payments there."),
+			&json!(false)
+		)
+	);
+
+	// Two more days make three.
+	for ago in [99, 98] {
+		b.paid(&account, ago, -2_000, "TESCO", Some(&food)).await;
+	}
+	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 1);
+	assert_eq!(b.bank_place("next").await, by(&food, "history"));
+}
+
 /// Filing stays inside one budget and needs the right to edit it.
 pub(super) async fn another_budget_and_a_viewer_change_nothing(b: Book) {
 	let account = b.account("Everyday", Some((900_000, 200))).await;

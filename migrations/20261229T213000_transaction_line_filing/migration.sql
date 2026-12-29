@@ -8,6 +8,6 @@ SET LOCAL lock_timeout = '500ms';
 
 ALTER TABLE "transaction_line" ADD COLUMN "filing" text;
 
-COMMENT ON COLUMN "transaction_line"."filing" IS 'How OpenBudget chose the envelope: `rule`, `history`, or `undone` once
-the person took that back. Empty when the person chose it themselves. An
-edit writes new lines, so a line they file themselves never carries it.';
+COMMENT ON COLUMN "transaction_line"."filing" IS 'Who chose the envelope when the person did not: `rule` or `history` for
+OpenBudget, `app` for a connected AI app, or `undone` once the person
+took that back. Empty when the person chose it themselves.';

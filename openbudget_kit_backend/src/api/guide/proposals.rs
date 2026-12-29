@@ -140,6 +140,16 @@ pub async fn dismiss(state: &BackendState, user_id: Id<AuthAccount>, id: Id<Agen
 	require_owned(state, user_id, id).await
 }
 
+/// Who said yes to a proposal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppliedBy {
+	/// The person, in OpenBudget.
+	Person,
+	/// A connected AI app with full control. Nothing here shows whether the
+	/// person agreed, so what it files is not taken for their choice.
+	App,
+}
+
 /// Applies a pending proposal and marks it applied, atomically.
 ///
 /// # Errors
@@ -147,7 +157,12 @@ pub async fn dismiss(state: &BackendState, user_id: Id<AuthAccount>, id: Id<Agen
 /// `NotFoundException` for someone else's proposal, `ValidationException`
 /// for a resolved proposal or a bad payload, and whatever the effect
 /// refuses; the proposal then stays pending.
-pub async fn apply(state: &BackendState, user_id: Id<AuthAccount>, id: Id<AgentProposal>) -> Result<AgentProposal, ApiError> {
+pub async fn apply(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	id: Id<AgentProposal>,
+	by: AppliedBy,
+) -> Result<AgentProposal, ApiError> {
 	let proposal = require_owned(state, user_id, id).await?;
 	if proposal.status != PENDING {
 		return Err(already_resolved());
@@ -175,7 +190,7 @@ pub async fn apply(state: &BackendState, user_id: Id<AuthAccount>, id: Id<AgentP
 	}
 	match proposal.kind.as_str() {
 		"moveMoney" => apply_move_money(state, user_id, &entity, &proposal, &payload).await,
-		"filePayments" => apply_file_payments(state, user_id, &entity, &proposal, &payload).await,
+		"filePayments" => apply_file_payments(state, user_id, &entity, &proposal, &payload, by).await,
 		other => Err(ApiError::validation(format!("Unsupported proposal kind: {other}"))),
 	}
 }
@@ -287,6 +302,7 @@ async fn apply_file_payments(
 	entity: &Entity,
 	proposal: &AgentProposal,
 	payload: &Map<String, Value>,
+	by: AppliedBy,
 ) -> Result<AgentProposal, ApiError> {
 	// The list the person was asked about ends at this moment.
 	required_string(payload, "asOf")?;
@@ -299,7 +315,11 @@ async fn apply_file_payments(
 	let tx = state.db.begin().await?;
 	claim(&tx, proposal.id).await?;
 	tx.commit().await?;
-	if let Err(error) = Box::pin(crate::api::budget::register_call(state, user_id, "sorting", "file", &input)).await {
+	let filed = match by {
+		AppliedBy::Person => Box::pin(crate::api::budget::register_call(state, user_id, "sorting", "file", &input)).await,
+		AppliedBy::App => Box::pin(crate::api::budget::file_by_app(state, user_id, &input)).await,
+	};
+	if let Err(error) = filed {
 		unclaim(state, proposal.id).await;
 		return Err(error);
 	}

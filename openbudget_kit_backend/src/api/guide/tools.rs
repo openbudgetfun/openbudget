@@ -19,7 +19,9 @@ use openbudget_db::AgentProposal;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::Id;
+use openbudget_db::Payee;
 use openbudget_db::TransactionLine;
+use openbudget_db::TransactionRule;
 use serde_json::Value;
 use serde_json::json;
 
@@ -493,6 +495,18 @@ async fn require_tax_category(state: &BackendState, user: Id<AuthAccount>, entit
 	Ok(())
 }
 
+/// The rule a payee has now, which remembering an envelope can change.
+async fn earlier_rule(
+	state: &BackendState,
+	entity: Id<Entity>,
+	payee: Id<Payee>,
+) -> Result<Option<TransactionRule>, ApiError> {
+	Ok(TransactionRule::query()
+		.filter(|r| r.entity_id.eq(entity) & r.payee_id.eq(payee))
+		.first(&state.db)
+		.await?)
+}
+
 /// Suggests filing the payments one payee has with no envelope, or some of
 /// them. The proposal keeps the moment it was made, so a payment that arrives
 /// before the person says yes is not filed with the ones they were asked about.
@@ -541,7 +555,18 @@ async fn propose_file_payments(state: &BackendState, context: ToolContext, args:
 	payload["reason"] = json!(reason);
 	let payments = if count == 1 { "1 payment".to_owned() } else { format!("{count} payments") };
 	let later = if remember { ", and later ones too" } else { "" };
-	let summary = format!("Put {payments} to {name} in {}{later}.", envelope.name);
+	let mut summary = format!("Put {payments} to {name} in {}{later}.", envelope.name);
+	if remember && let Some(rule) = earlier_rule(state, entity_id, require_uuid(args, "payeeId")?).await? {
+		if rule.envelope_id != envelope_id {
+			let earlier = Envelope::query().filter(|e| e.id.eq(rule.envelope_id)).first(&state.db).await?;
+			let earlier = earlier.map(|e| e.name).unwrap_or_default();
+			summary.push_str(&format!(" This replaces the rule for {earlier}."));
+			payload["replacesRuleFor"] = json!(earlier);
+		} else if !rule.enabled {
+			summary.push_str(" This turns the payee's rule back on.");
+			payload["turnsRuleOn"] = json!(true);
+		}
+	}
 	insert_proposal(state, context, entity_id, "filePayments", &payload, &summary, None).await
 }
 

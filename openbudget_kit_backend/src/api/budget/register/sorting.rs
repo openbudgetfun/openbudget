@@ -4,7 +4,9 @@
 //! `openbudget_core::sorting` decides; this reads what it decides from, and
 //! writes the answer on the payment's own line as an edit would, so the plan,
 //! the books' history and live updates follow. A line filed here without
-//! asking says so in `filing`, which is what makes it possible to take back.
+//! asking, or by a connected AI app, says so in `filing`. That is what makes it
+//! possible to take back, and keeps it out of what the person's own choices
+//! say.
 //!
 //! Only a plain payment is ever filed: one uncoded line, money out of an
 //! on-budget account, not a transfer, not split and not in a closed or booked
@@ -31,8 +33,10 @@ use openbudget_core::sorting::Decision;
 use openbudget_core::sorting::Filed;
 use openbudget_core::sorting::Past;
 use openbudget_core::sorting::Why;
+use openbudget_db::BY_APP;
 use openbudget_db::BY_HISTORY;
 use openbudget_db::BY_RULE;
+use openbudget_db::NOT_THEIR_CHOICE;
 use openbudget_db::TAKEN_BACK;
 use openbudget_db::Value as Sql;
 use std::cmp::Reverse;
@@ -43,6 +47,14 @@ const SAMPLES: usize = 3;
 /// Leaves out transfers. Every query here names the transaction `t`.
 const NO_TRANSFER: &str = "NOT EXISTS (SELECT 1 FROM transfer tf \
 	WHERE tf.from_transaction_id=t.id OR tf.to_transaction_id=t.id)";
+
+/// Picks the lines `l` whose envelope the person did not choose.
+pub(super) fn not_their_choice() -> String {
+	format!(
+		"l.envelope_id IS NOT NULL AND l.filing IN ('{}')",
+		NOT_THEIR_CHOICE.join("','")
+	)
+}
 
 /// Whom a payment went to: its payee or, for a row with none, what it says.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -90,7 +102,7 @@ struct Payment {
 	base: i64,
 	currency: String,
 	account_name: String,
-	/// Whether it was filed automatically and the person took that back.
+	/// Whether it was filed for the person and they took that back.
 	taken_back: bool,
 	bank_category: Option<String>,
 	held: Held,
@@ -101,7 +113,7 @@ struct Payment {
 enum Which {
 	/// Those with no envelope.
 	Unsorted,
-	/// Those filed without asking.
+	/// Those whose envelope the person did not choose.
 	Automatic,
 }
 
@@ -281,9 +293,7 @@ impl Register {
 		);
 		q.and(match which {
 			Which::Unsorted => "l.envelope_id IS NULL".into(),
-			Which::Automatic => {
-				format!("l.envelope_id IS NOT NULL AND l.filing IN ('{BY_RULE}','{BY_HISTORY}')")
-			}
+			Which::Automatic => not_their_choice(),
 		});
 		match whom {
 			Some(Whom::Payee(pid)) => {
@@ -358,8 +368,10 @@ impl Register {
 		let mut rules = Page::new(self.tx.dialect());
 		let book = rules.arg(Sql::Uuid(k.uuid()));
 		rules.sql = format!(
-			"SELECT r.payee_id, r.envelope_id, CASE WHEN r.enabled THEN 1 ELSE 0 END \
-			 FROM transaction_rule r WHERE r.entity_id={book}"
+			"SELECT r.payee_id, CASE WHEN e.id IS NULL OR e.is_hidden OR c.is_hidden \
+			 THEN NULL ELSE r.envelope_id END, CASE WHEN r.enabled THEN 1 ELSE 0 END \
+			 FROM transaction_rule r LEFT JOIN envelope e ON e.id=r.envelope_id \
+			 LEFT JOIN category c ON c.id=e.category_id WHERE r.entity_id={book}"
 		);
 		among(&mut rules, "r.payee_id");
 		let mut filed = Page::new(self.tx.dialect());
@@ -370,7 +382,7 @@ impl Register {
 			 FROM transaction_line o WHERE o.transaction_id=t.id AND o.id<>l.id) \
 			 THEN NULL ELSE l.envelope_id END, \
 			 CASE WHEN l.filing='{TAKEN_BACK}' THEN 1 ELSE 0 END, COUNT(DISTINCT t.id), \
-			 COUNT(DISTINCT t.date), MAX(-t.base_amount_minor), MAX({date}) \
+			 COUNT(DISTINCT {date}), MAX(-t.base_amount_minor), MAX({date}) \
 			 FROM \"transaction\" t JOIN transaction_line l ON l.transaction_id=t.id \
 			 LEFT JOIN envelope e ON e.id=l.envelope_id \
 			 LEFT JOIN category c ON c.id=e.category_id \
@@ -386,7 +398,7 @@ impl Register {
 			let whom = Whom::Payee(some_key(&row[0])?);
 			let past = out.entry(whom.clone()).or_insert_with(|| stranger(&whom));
 			past.rule = Some(sorting::Rule {
-				envelope: some_key(&row[1])?,
+				envelope: key(&row[1])?,
 				enabled: int(&row[2])? == 1,
 			});
 		}
@@ -534,7 +546,8 @@ impl Register {
 	}
 
 	/// Files the payments to one payee, or some of them, where the person
-	/// says, and with `remember` makes that the payee's rule.
+	/// says, and with `remember` makes that the payee's rule. An app leaves
+	/// what the person took back: that waits for them.
 	async fn file(&mut self, k: Book, v: &Value, as_of: Option<Day>) -> Result<Value> {
 		let envelope: Env = id(v, "envelopeId")?;
 		self.ensure_envelope(k, envelope).await.map_err(|err| {
@@ -568,8 +581,9 @@ impl Register {
 		}
 		let asked = chosen.map_or(payments.len(), |chosen| chosen.len());
 		let locked = payments.iter().filter(|p| p.held == Held::Locked).count();
-		payments.retain(|p| p.held == Held::No);
-		self.put(k, &payments, Some(envelope), None).await?;
+		payments.retain(|p| p.held == Held::No && !(self.by_app && p.taken_back));
+		let filing = self.by_app.then_some(BY_APP);
+		self.put(k, &payments, Some(envelope), filing).await?;
 		Ok(json!({
 			"filedCount": payments.len(),
 			"lockedCount": locked,
@@ -578,7 +592,7 @@ impl Register {
 		}))
 	}
 
-	/// Takes payments that were filed without asking out of their envelope:
+	/// Takes payments that were filed for the person out of their envelope:
 	/// the ones named, one payee's, or all of them. One the person has edited
 	/// since is theirs and stays.
 	async fn undo(&mut self, k: Book, v: &Value) -> Result<Value> {
@@ -643,7 +657,8 @@ impl Register {
 		q.sql = format!(
 			"SELECT COUNT(DISTINCT t.id) FROM transaction_line l \
 			 JOIN \"transaction\" t ON t.id=l.transaction_id WHERE t.entity_id={book} \
-			 AND l.envelope_id IS NOT NULL AND l.filing IN ('{BY_RULE}','{BY_HISTORY}')"
+			 AND {}",
+			not_their_choice()
 		);
 		let filed = int(&self.ask(q).await?[0][0])?;
 
@@ -709,9 +724,7 @@ impl Register {
 			past.bank = bank_category.as_deref().and_then(|c| hints.bank(c));
 			let suggestion = match sorting::decide(&past) {
 				Decision::File { envelope, why, .. } => Some((envelope, why, true)),
-				Decision::Suggest { envelope, why } => {
-					(!hidden.contains(&envelope)).then_some((envelope, why, false))
-				}
+				Decision::Suggest { envelope, why } => Some((envelope, why, false)),
 				Decision::Unsure => None,
 			}
 			.map(|(envelope, why, sure)| {
@@ -805,7 +818,7 @@ impl Register {
 				} if sorting::mostly(times, of) => (envelope, times),
 				_ => continue,
 			};
-			let Some(name) = payees.get(pid).filter(|_| !hidden.contains(&envelope)) else {
+			let Some(name) = payees.get(pid) else {
 				continue;
 			};
 			let words = sorting::stem(name);

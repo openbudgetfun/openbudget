@@ -21,6 +21,7 @@ pub(crate) use household::call as household_call;
 pub(crate) use household::list_entities;
 pub(crate) use household::month_for;
 pub(crate) use register::call as register_call;
+pub(crate) use register::file_by_app;
 pub(crate) use register::verify::nightly as nightly_balance_check;
 pub use household::spawn_background as spawn_household_background;
 

@@ -9653,7 +9653,7 @@
             "kind": "text"
           },
           "nullable": true,
-          "comment": "How OpenBudget chose the envelope: `rule`, `history`, or `undone` once\nthe person took that back. Empty when the person chose it themselves. An\nedit writes new lines, so a line they file themselves never carries it."
+          "comment": "Who chose the envelope when the person did not: `rule` or `history` for\nOpenBudget, `app` for a connected AI app, or `undone` once the person\ntook that back. Empty when the person chose it themselves."
         }
       ],
       "primary_key": [

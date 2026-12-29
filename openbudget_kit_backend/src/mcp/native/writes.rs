@@ -28,6 +28,7 @@ use serde_json::json;
 
 use super::s_opt;
 use crate::api::budget::household_call;
+use crate::api::budget::file_by_app;
 use crate::api::budget::register_call;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
@@ -276,7 +277,7 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 				args,
 				&["entityId", "payeeId", "description", "envelopeId", "transactionIds", "asOf", "remember"],
 			);
-			let filed = Box::pin(register_call(state, user, "sorting", "file", &Value::Object(input))).await?;
+			let filed = Box::pin(file_by_app(state, user, &Value::Object(input))).await?;
 			let summary = format!("Filed {} payment(s).", filed["filedCount"]);
 			Ok(with_summary(filed, summary))
 		}

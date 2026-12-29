@@ -339,9 +339,8 @@ impl Register {
 		if v["filedAutomatically"] == true {
 			q.and(format!(
 				"EXISTS (SELECT 1 FROM transaction_line l WHERE l.transaction_id=t.id \
-				 AND l.envelope_id IS NOT NULL AND l.filing IN ('{}','{}'))",
-				openbudget_db::BY_RULE,
-				openbudget_db::BY_HISTORY,
+				 AND {})",
+				super::sorting::not_their_choice(),
 			));
 		}
 		if let Some((date, key)) = after {

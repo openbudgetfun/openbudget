@@ -81,7 +81,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `delete_envelope_goal` | Remove an envelope goal | Full control | sensitiveWrite |
 | `delete_recurring` | Stop a scheduled transaction | Full control | sensitiveWrite |
 | `delete_transaction` | Delete a transaction | Full control | sensitiveWrite |
-| `file_payments` | File payments | Full control | write |
+| `file_payments` | File payments | Full control | sensitiveWrite |
 | `move_money` | Move money between envelopes | Full control | write |
 | `reopen_account` | Reopen an account | Full control | write |
 | `set_account_valuation` | Record a valuation | Full control | write |

@@ -22,8 +22,8 @@
 //! `lines`, ordered by date then id. [`BUDGET_SECTIONS`] follow: the books,
 //! contacts, invoices and bills, notices, goals, spending-cut targets, tax
 //! profiles, payee rules, valuations, wallets, bank connection names and
-//! what each linked bank reported, which payments OpenBudget put in their
-//! envelope by itself (`filings`, so the earlier `lines` stay as they were),
+//! what each linked bank reported, which payments OpenBudget or an AI app put
+//! in their envelope (`filings`, so the earlier `lines` stay as they were),
 //! document metadata and the owner's own plans. [`ACCOUNT_SECTIONS`] hold
 //! the person's settings and their Money guide conversations, proposals and
 //! usage. A row is an object of the listed columns in camelCase; child rows
@@ -1220,8 +1220,9 @@ pub(crate) const BUDGET_SECTIONS: &[Section] = &[
 			("created_at", W),
 		],
 	},
-	// `rule` or `history` for a payment OpenBudget filed without asking, and
-	// `undone` for one the person took back.
+	// `rule` or `history` for a payment OpenBudget filed without asking, `app`
+	// for one a connected AI app filed, and `undone` for one the person took
+	// back.
 	Section {
 		key: "filings",
 		table: "transaction_line",
