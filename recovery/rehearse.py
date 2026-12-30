@@ -159,6 +159,9 @@ def inventory(db, socket_dir, name, *, loaded=False, before_start=None):
             if budget_counts(db) != before_start:
                 raise ValueError("cold restart changed restored budget counters")
             native_names.remove("budget_revision")
+            # Empty until the application starts, which every other call checks.
+            check_looks(db)
+            native_names.remove("over_budget_look")
         elif db.execute("""SELECT count(*) FROM entity e WHERE NOT EXISTS
                          (SELECT 1 FROM budget_change c WHERE c.budget_id=e.id)""").fetchone() != (0,):
             raise ValueError("restored budget without a change note")
@@ -166,6 +169,52 @@ def inventory(db, socket_dir, name, *, loaded=False, before_start=None):
     for table in sorted(native_names - set(SPEC)):
         if db.execute(Q("SELECT 1 FROM public.{} LIMIT 1").format(ID(table))).fetchone():
             raise ValueError("unreconciled native rows in " + table)
+
+
+def check_looks(db):
+    # A started application looks hourly for categories that went over budget,
+    # from a random moment in its first five minutes. Its first look at each
+    # budget that is not archived notes this month, and tells nobody. Here it
+    # may not have run, or have been stopped part way, so any number may be
+    # there. The month may also have ended since.
+    if db.execute("""SELECT FROM over_budget_look l
+                     LEFT JOIN entity e ON e.id=l.entity_id AND e.archived_at IS NULL
+                     WHERE e.id IS NULL OR l.month NOT IN (
+                         to_char(now() AT TIME ZONE e.time_zone,'YYYYMM')::int,
+                         to_char((now()-interval '1 hour') AT TIME ZONE e.time_zone,'YYYYMM')::int)
+                     LIMIT 1""").fetchone() is not None:
+        raise ValueError("unreconciled native rows in over_budget_look")
+
+
+def prove_looks(db, accept):
+    # Whether the application got as far as looking is down to chance, so show
+    # every time which rows are accepted once it has started, and which never.
+    this_month = "to_char(now() AT TIME ZONE time_zone,'YYYYMM')::int"
+    for month, archived, table in (
+        (this_month, "NULL", None),
+        ("200001", "NULL", "over_budget_look"),
+        (this_month, "now()", "over_budget_look"),
+        (this_month, "NULL", "notification"),
+    ):
+        with db.transaction(force_rollback=True):
+            # Without the triggers that count each budget's changes.
+            db.execute("SET LOCAL session_replication_role=replica")
+            db.execute("DELETE FROM over_budget_look")
+            db.execute("INSERT INTO over_budget_look (id,entity_id,month,changes,over) "
+                       f"SELECT gen_random_uuid(),id,{month},0,'[]' FROM entity")
+            db.execute(f"UPDATE entity SET archived_at={archived}")
+            if table == "notification":
+                db.execute("""INSERT INTO notification (id,user_id,entity_id,topic,event_key,created_at)
+                              SELECT gen_random_uuid(),owner_id,id,'billDue','fixture',now()
+                              FROM entity ORDER BY id LIMIT 1""")
+            try:
+                accept()
+            except ValueError as error:
+                if str(error) != f"unreconciled native rows in {table}":
+                    raise
+            else:
+                if table:
+                    raise AssertionError("accepted existing rows in " + table)
 
 
 def column(table, key):
@@ -564,6 +613,8 @@ def isolated_cluster(probe, server_bin):
                 else:
                     native(folder, name, "restart")
                 inventory(db, folder, name, loaded=True, before_start=before_start)
+                if before_start is not None:
+                    prove_looks(db, lambda: inventory(db, folder, name, loaded=True, before_start=before_start))
                 if reverse(db) != projection["rows"]:
                     raise ValueError("cold restart changed restored history")
                 print("Verified offline cluster copy, migration history, identity bindings and private objects")
