@@ -27,6 +27,8 @@ profiles in that item are complete or unexpired. It also does not cover:
 - review and submission environments, or internal CodePush environments
 - runner availability, such as a hosted macOS job that GitHub never assigns
 - a secret changed after the check ran
+- the Windows downloads, which are signed without a token: [try those](desktop-signing.md#8-try-it) with
+  `windows-signing-check`
 
 GitHub may send the secret to the runner to evaluate the boolean. No step receives its value, and
 the workflow has no checkout, third-party actions, outputs or token permissions.

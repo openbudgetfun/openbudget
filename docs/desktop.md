@@ -48,5 +48,6 @@ it from **Settings → Apps → Installed apps**, which also signs you out on th
 computer and removes the app's settings. The `.zip` has the same programs and
 needs no installation.
 
-The installer is not signed yet, so Windows may say it protected your PC. Choose
-**More info → Run anyway** once you have checked the file as above.
+Windows may say it protected your PC, because the files are new or not signed.
+To see who signed one, open its **Properties → Digital Signatures**. Once you have
+checked the file as above, choose **More info → Run anyway**.
