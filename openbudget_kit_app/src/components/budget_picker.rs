@@ -122,6 +122,7 @@ pub(crate) fn section_of(route: &Route) -> Option<&'static str> {
 		| Route::Post(_)
 		| Route::AppImport(_)
 		| Route::AccountSettings(_)
+		| Route::Notifications(_)
 		| Route::DeleteAccount(_) => "more",
 		_ => return None,
 	})
@@ -242,8 +243,15 @@ fn load(
 				return;
 			}
 			if budgets.is_empty() {
-				navigation.replace(Create::new());
-				return;
+				// An invitation may be all there is so far: the list, with
+				// the bell, says so.
+				if !crate::services::unread::waits(&session).await {
+					navigation.replace(Create::new());
+					return;
+				}
+				if session.generation() != generation {
+					return;
+				}
 			}
 			let mut personal = budgets
 				.iter()
@@ -325,8 +333,9 @@ pub(crate) fn page(
 		// The page's two controls sit together at the right edge.
 		.child(
 			View()
-				.class("w-full flex-row items-center justify-between gap-6 md:w-auto md:justify-end")
+				.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2 md:w-auto md:gap-6 md:justify-end")
 				.child(crate::services::display::toggle())
+				.child(inbox_link(&session, navigation))
 				.child(new_budget.class("md:w-auto")),
 		);
 
@@ -477,6 +486,18 @@ pub(crate) fn page(
 		.class("h-screen w-full shrink-0")
 		.class(paper_ground())
 		.child(column.child(manage))
+}
+
+/// The way to the person's notifications, with how many are new.
+fn inbox_link(session: &session::Session, navigation: &Navigation) -> Element {
+	crate::services::unread::keep_up(session);
+	let (name, bell) = crate::components::notifications::bell(session);
+	navigation
+		.link(crate::routes::Inbox::default(), name)
+		.role(Role::Link)
+		.class("size-11 shrink-0 items-center justify-center rounded-lg")
+		.class(crate::theme::HOVER_BG_MIST)
+		.child(bell)
 }
 
 fn has_both(budgets: &[Entity]) -> bool {

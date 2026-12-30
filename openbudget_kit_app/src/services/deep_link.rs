@@ -64,11 +64,13 @@ pub(crate) fn route_for(link: &str, origins: &[String]) -> Option<Route> {
 		["join"] => token(param(query, "invite")?).map(|invite| {
 			Route::Join(Join {
 				invite: Some(invite.to_owned()),
+				id: None,
 			})
 		}),
 		["join", invite] => token(invite).map(|invite| {
 			Route::Join(Join {
 				invite: Some(invite.to_owned()),
+				id: None,
 			})
 		}),
 		["connect"] => token(param(query, "request")?).map(|request| {
@@ -385,7 +387,8 @@ mod tests {
 			assert_eq!(
 				route_for(link, &allowed()),
 				Some(Route::Join(Join {
-					invite: Some("abc_DEF-123".into())
+					invite: Some("abc_DEF-123".into()),
+					id: None,
 				})),
 				"{link}"
 			);

@@ -415,6 +415,7 @@ mod later {
 	use crate::routes::index;
 	use crate::routes::join;
 	use crate::routes::not_found;
+	use crate::routes::notifications;
 	use crate::routes::register;
 	use crate::routes::reset_password;
 	use crate::routes::views;
@@ -496,7 +497,9 @@ mod later {
 				| Route::AppImport(_)
 				| Route::InboxReceipts(_)
 				| Route::AccountSettings(_)
-				| Route::DeleteAccount(_) => Some(Self::More),
+				| Route::DeleteAccount(_)
+				| Route::Notifications(_)
+				| Route::Inbox(_) => Some(Self::More),
 			}
 		}
 	}
@@ -550,7 +553,11 @@ mod later {
 		inner: Option<Element>,
 	) -> Result<Element, SplitLoaderError> {
 		if let Some(view) = inner {
-			return Ok(budget_frame(&route, &navigation, view));
+			return Ok(match route {
+				// A screen of the person's own, outside any budget.
+				Route::Inbox(_) => root_frame(&navigation, view),
+				_ => budget_frame(&route, &navigation, view),
+			});
 		}
 		let screen = match &route {
 			Route::Home => root_frame(&navigation, index::Page(&navigation)),
@@ -692,6 +699,10 @@ mod later {
 			Route::DeleteAccount(inner) => {
 				budgets::entity_id::more::delete_account::Page(inner, &navigation)
 			}
+			Route::Notifications(inner) => {
+				budgets::entity_id::more::notifications::Page(inner, &navigation)
+			}
+			Route::Inbox(inner) => notifications::Page(inner, &navigation),
 			Route::Rules(inner) => budgets::entity_id::more::rules::Page(inner, &navigation),
 			Route::Post(inner) => budgets::entity_id::post::Page(inner, &navigation),
 			Route::AppImport(inner) => budgets::entity_id::more::import::Page(inner, &navigation),

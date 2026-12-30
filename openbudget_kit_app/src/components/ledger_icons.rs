@@ -26,6 +26,7 @@ const STROKE: f32 = 1.75;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Icon {
+	Bell,
 	Plan,
 	Accounts,
 	Reflect,
@@ -159,6 +160,7 @@ impl Icon {
 
 	fn glyph(self) -> &'static lucide::Glyph {
 		match self {
+			Self::Bell => &lucide::BELL,
 			Self::Plan => &lucide::MAIL,
 			Self::Accounts => &lucide::LANDMARK,
 			Self::Reflect => &lucide::CHART_COLUMN,

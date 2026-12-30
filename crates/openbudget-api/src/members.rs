@@ -178,6 +178,34 @@ impl Client {
 		.await
 	}
 
+	/// Reads an invite sent to the signed-in person's own verified address,
+	/// by its id.
+	pub async fn preview_invite_by_id(
+		&self,
+		token: &str,
+		id: &str,
+	) -> Result<EntityInvitePreview, Error> {
+		self.call(
+			"member",
+			"previewInvite",
+			&serde_json::json!({"inviteId": id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Accepts an invite sent to the signed-in person's own verified address,
+	/// and returns the budget joined.
+	pub async fn accept_invite_by_id(&self, token: &str, id: &str) -> Result<crate::Entity, Error> {
+		self.call(
+			"member",
+			"acceptInvite",
+			&serde_json::json!({"inviteId": id}),
+			Some(token),
+		)
+		.await
+	}
+
 	/// Gives a member another role.
 	pub async fn change_member_role(
 		&self,

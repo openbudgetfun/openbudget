@@ -58,6 +58,7 @@ use super::For;
 use super::Result;
 use super::User;
 use super::deliver;
+use super::needs;
 use super::record_for;
 use super::tell;
 use crate::api::budget;
@@ -401,10 +402,7 @@ async fn sorting(state: &BackendState, now: Now, report: &mut Report) -> Result<
 	let entities = budgets(state, arrived.keys().copied()).await?;
 	let mut by_person: BTreeMap<Uuid, Vec<(&Entity, Timestamp)>> = BTreeMap::new();
 	for entity in entities.values() {
-		let event = Event::ToSort {
-			day: now.date_naive(),
-		};
-		for person in budget::people_with(&state.db, entity, event.needs()).await? {
+		for person in budget::people_with(&state.db, entity, needs(Topic::ToSort)).await? {
 			by_person
 				.entry(person.uuid())
 				.or_default()

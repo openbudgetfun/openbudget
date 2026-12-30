@@ -108,6 +108,7 @@ impl Section {
 			| Route::Plans(_)
 			| Route::Rules(_)
 			| Route::Post(_)
+			| Route::Notifications(_)
 			| Route::AppImport(_)
 			| Route::Goals(_)
 			| Route::WhatIf(_)
@@ -537,8 +538,20 @@ impl Shell<'_> {
 		}
 	}
 
+	/// The way to the person's notifications, with how many are new.
+	fn bell(&self, mode: NavMode) -> Element {
+		let (name, bell) = crate::components::notifications::bell(self.session);
+		let mut link = navigation_link(self.navigation, Notifications::new(self.entity_id), &name)
+			.class("relative size-[44px] shrink-0 items-center justify-center rounded-lg")
+			.class(HOVER_BG_MIST_2)
+			.child(bell);
+		if matches!(self.route, Route::Notifications(_)) {
+			link = link.aria_current(Current::Page).class(BG_SELECT);
+		}
+		focus_framed(link, 38, (mode, "Notifications"))
+	}
+
 	fn phone_header(&self, scrolled: bool) -> Element {
-		let (route, _, icon) = Section::More.item(self.entity_id);
 		View()
 			.test_id("budget-header")
 			.role(Role::Banner)
@@ -563,13 +576,7 @@ impl Shell<'_> {
 									.class("max-w-full min-h-[44px]! -mx-[8px]! px-[8px]!"),
 							),
 					)
-					.child(focus_framed(
-						navigation_link(self.navigation, route, "Budget options")
-							.class("relative size-[44px] shrink-0 items-center justify-center")
-							.child(icon.draw("size-[20px]", INK_2)),
-						16,
-						"Budget options",
-					)),
+					.child(self.bell(NavMode::Tab).class("ml-[4px]")),
 			)
 	}
 
@@ -659,6 +666,7 @@ impl Shell<'_> {
 			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))
 			.child(nest::small_mark("size-9 self-center"))
+			.child(self.bell(NavMode::Rail).class("self-center"))
 			.child(self.switcher(NavMode::Rail))
 			.child(self.jot_item(NavMode::Rail, FocusRequest::new()))
 			.child(
@@ -682,7 +690,12 @@ impl Shell<'_> {
 			.class(self.sidebar_classes())
 			.class(BG_SIDEBAR)
 			.child(calm::column_rule(calm::Rule::Light))
-			.child(View().class("px-3.5").child(nest::small_lockup()))
+			.child(
+				View()
+					.class("flex-row items-center justify-between pl-3.5 pr-1.5")
+					.child(nest::small_lockup())
+					.child(self.bell(NavMode::Sidebar)),
+			)
 			.child(
 				ScrollView()
 					.role(Role::Navigation)

@@ -92,6 +92,21 @@ pub(crate) const BADGE_PERCENT: Glyph = Glyph {
 	}],
 };
 
+/// Lucide `bell`.
+pub(crate) const BELL: Glyph = Glyph {
+	name: "bell",
+	strokes: &[
+		Stroke {
+			path: "M10.3 21C10.6 21.6 11.3 22 12 22C12.7 22 13.4 21.6 13.7 21",
+			filled: false,
+		},
+		Stroke {
+			path: "M3.3 15.3C3 15.6 2.9 16 3.1 16.4C3.2 16.8 3.6 17 4 17C9.3 17.7 14.7 16.3 20 17C20.4 17 20.8 16.8 20.9 16.4C21.1 16 21 15.6 20.7 15.3C19.8 13.8 17.6 12.6 18 8C18.3 4.4 15 2.3 12 2C8.4 1.7 6.3 5 6 8C5.6 12.4 5 14.1 3.3 15.3",
+			filled: false,
+		},
+	],
+};
+
 /// Lucide `book-open`.
 pub(crate) const BOOK_OPEN: Glyph = Glyph {
 	name: "book-open",

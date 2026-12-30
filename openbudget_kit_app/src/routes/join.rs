@@ -2,6 +2,9 @@
 //! token; the person signs in or creates an account if they need to, sees
 //! which budget it is, who invited them and what they will be able to do,
 //! and joins only when they press Join.
+//!
+//! A notification of an invitation opens it by its id instead, which the
+//! server answers only for the person it was sent to.
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
 use crate::remember_keyed;
@@ -29,6 +32,24 @@ use crate::theme::OPENBUDGET;
 pub struct Join {
 	/// The invite token the link carries.
 	pub invite: Option<String>,
+	/// The invite's id, from a notification.
+	pub id: Option<String>,
+}
+
+/// How the screen names its invite to the server.
+#[derive(Clone, Debug, PartialEq)]
+enum Named {
+	Token(String),
+	Id(String),
+}
+
+impl Named {
+	fn from(route: Join) -> Option<Self> {
+		let given = |text: Option<String>| text.filter(|text| !text.is_empty());
+		given(route.invite)
+			.map(Self::Token)
+			.or_else(|| given(route.id).map(Self::Id))
+	}
 }
 
 /// Said when the invite is unknown, used, revoked or expired.
@@ -53,25 +74,26 @@ pub fn Page(navigation: &Navigation) -> Element {
 	let Some(session) = session::current() else {
 		return Alert(session::unavailable_message()).class("p-6");
 	};
-	let token = match navigation.current() {
-		crate::routes::Route::Join(Join {
-			invite: Some(token),
-		}) if !token.is_empty() => token,
-		_ => return stale_page(navigation),
+	let named = match navigation.current() {
+		crate::routes::Route::Join(route) => Named::from(route),
+		_ => None,
+	};
+	let Some(named) = named else {
+		return stale_page(navigation);
 	};
 	if !session.is_signed_in() {
 		return crate::routes::login::in_place(navigation);
 	}
 
 	let generation = session.generation();
-	let key = format!("{generation}:join:{token}");
+	let key = format!("{generation}:join:{named:?}");
 	let state = remember_keyed(&key, || Invite::Loading);
 	let busy = remember_keyed(&key, || false);
 	let _started = {
 		let session = session.clone();
-		let token = token.clone();
+		let named = named.clone();
 		remember_keyed(&key, move || {
-			load(session, token, state);
+			load(session, named, state);
 			true
 		})
 	};
@@ -93,12 +115,12 @@ pub fn Page(navigation: &Navigation) -> Element {
 		Invite::OtherAccount => Alert(OTHER_ACCOUNT).class("text-base"),
 		Invite::Failed => {
 			let session = session.clone();
-			let token = token.clone();
+			let named = named.clone();
 			calm::error_retry("Could not read the invite.", move || {
-				load(session.clone(), token.clone(), state)
+				load(session.clone(), named.clone(), state)
 			})
 		}
-		Invite::Ready(preview) => form(navigation, &session, &token, &preview, busy, state),
+		Invite::Ready(preview) => form(navigation, &session, &named, &preview, busy, state),
 	};
 
 	entry_page(intro, main, None)
@@ -107,7 +129,7 @@ pub fn Page(navigation: &Navigation) -> Element {
 fn form(
 	navigation: &Navigation,
 	session: &Session,
-	token: &str,
+	named: &Named,
 	preview: &EntityInvitePreview,
 	busy: RwSignal<bool>,
 	state: RwSignal<Invite>,
@@ -121,12 +143,12 @@ fn form(
 	let join = {
 		let navigation = navigation.clone();
 		let session = session.clone();
-		let token = token.to_owned();
+		let named = named.clone();
 		move || {
 			accept(
 				navigation.clone(),
 				session.clone(),
-				token.clone(),
+				named.clone(),
 				busy,
 				state,
 			)
@@ -134,7 +156,13 @@ fn form(
 	};
 	let decline = {
 		let navigation = navigation.clone();
-		move || navigation.replace(Home)
+		let from_app = matches!(named, Named::Id(_));
+		move || {
+			// Back to the notifications it was opened from.
+			if !(from_app && navigation.back()) {
+				navigation.replace(Home);
+			}
+		}
 	};
 	if preview.already_member {
 		return View()
@@ -208,13 +236,18 @@ fn form(
 		)
 }
 
-fn load(session: Session, token: String, state: RwSignal<Invite>) {
+fn load(session: Session, named: Named, state: RwSignal<Invite>) {
 	state.set(Invite::Loading);
 	tasks::spawn(async move {
 		let result = session
 			.request(|client, auth| {
-				let token = token.clone();
-				async move { client.preview_invite(&auth, &token).await }
+				let named = named.clone();
+				async move {
+					match named {
+						Named::Token(token) => client.preview_invite(&auth, &token).await,
+						Named::Id(id) => client.preview_invite_by_id(&auth, &id).await,
+					}
+				}
 			})
 			.await;
 		if state.try_get_untracked().is_none() {
@@ -230,7 +263,7 @@ fn load(session: Session, token: String, state: RwSignal<Invite>) {
 fn accept(
 	navigation: Navigation,
 	session: Session,
-	token: String,
+	named: Named,
 	busy: RwSignal<bool>,
 	state: RwSignal<Invite>,
 ) {
@@ -241,8 +274,13 @@ fn accept(
 	tasks::spawn(async move {
 		let result = session
 			.request(|client, auth| {
-				let token = token.clone();
-				async move { client.accept_invite(&auth, &token).await }
+				let named = named.clone();
+				async move {
+					match named {
+						Named::Token(token) => client.accept_invite(&auth, &token).await,
+						Named::Id(id) => client.accept_invite_by_id(&auth, &id).await,
+					}
+				}
 			})
 			.await;
 		if busy.try_get_untracked().is_none() {

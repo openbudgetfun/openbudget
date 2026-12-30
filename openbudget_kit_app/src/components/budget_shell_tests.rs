@@ -97,6 +97,7 @@ fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
 
 fn mount_named(name: &str, route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
 	let (session, navigation, mut entity, accounts) = fixture();
+	session.slot::<crate::services::unread::Unread>().set(12);
 	entity.name = name.to_owned();
 	navigation.replace(route);
 	let nav = navigation.clone();
@@ -689,7 +690,7 @@ fn the_phone_bars_hold_larger_text() {
 					let names = |bar: &[Control]| bar.iter().map(|control| control.name.clone()).collect::<Vec<_>>();
 					assert_eq!(
 						names(&header),
-						[format!("Switch budget: {BUDGET}").as_str(), toggle, "Budget options"],
+						[format!("Switch budget: {BUDGET}").as_str(), toggle, "Notifications, 12 new"],
 						"{case}"
 					);
 					assert_eq!(names(&bar), tabs, "{case}");

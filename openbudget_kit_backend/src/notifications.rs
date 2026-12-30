@@ -8,6 +8,7 @@
 //! - [`sweep`] looks hourly for what comes with time rather than with a
 //!   request;
 //! - [`choices`] keeps each person's six switches;
+//! - [`inbox`] is where they read it in the app;
 //! - [`deliver`] is where phones and browsers plug in.
 //!
 //! # No words of anyone's own
@@ -28,15 +29,21 @@
 //!
 //! Who may know is read from the budget's members while the budget is held,
 //! the same hold that removing a member takes. So once someone is removed,
-//! nothing more is kept for them.
+//! nothing more is kept for them. What was kept before is checked again each
+//! time it is read.
 
 pub(crate) mod choices;
+pub(crate) mod inbox;
 pub(crate) mod sweep;
 #[cfg(test)]
 mod tests;
 
+use axum::body::Bytes;
+use axum::http::HeaderMap;
+use axum::response::Response;
 use chrono::NaiveDate;
 use leptoskit_auth::Account as AuthAccount;
+use openbudget_api::NotificationKind as Kind;
 use openbudget_api::NotificationTopic as Topic;
 use openbudget_db::Connection;
 use openbudget_db::Dialect;
@@ -54,14 +61,90 @@ use openbudget_db::Tx;
 use openbudget_db::Value;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use uuid::Uuid;
 
 use crate::api::codec::ApiError;
+use crate::api::codec::WireFormat;
+use crate::api::codec::decode_body;
+use crate::api::codec::encode_response;
 use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 
 type User = Id<AuthAccount>;
 type Result<T> = std::result::Result<T, ApiError>;
+
+#[derive(Deserialize)]
+struct Switch {
+	kind: Kind,
+	on: bool,
+}
+
+/// The one row a call names.
+#[derive(Deserialize)]
+struct Row {
+	id: Id<Notification>,
+}
+
+/// Answers one method of `notification`, for the signed-in person's own
+/// switches and inbox.
+///
+/// # Errors
+///
+/// `AuthRequired` without a session, and `ValidationException` for arguments
+/// that are missing or a kind that has no switch.
+pub(crate) async fn dispatch(
+	state: &BackendState,
+	method: &str,
+	headers: &HeaderMap,
+	body: &Bytes,
+) -> Result<Response> {
+	let user = state.authenticate(headers).await?;
+	let format = WireFormat::negotiate(headers);
+	match method {
+		"getChoices" => {}
+		"setChoice" => {
+			let change: Switch = arguments(headers, body, "kind and on are required.")?;
+			choices::set(&state.db, user, change.kind, change.on).await?;
+		}
+		"list" => return Ok(encode_response(format, &inbox::read(state, user).await?)),
+		"getUnread" => {
+			return Ok(encode_response(
+				format,
+				&inbox::read(state, user).await?.unread,
+			));
+		}
+		"markRead" => {
+			let row: Row = arguments(headers, body, "id is required.")?;
+			inbox::mark(&state.db, user, row.id).await?;
+			return Ok(encode_response(
+				format,
+				&inbox::read(state, user).await?.unread,
+			));
+		}
+		"markAllRead" => {
+			let newest: Row = arguments(headers, body, "id is required.")?;
+			inbox::mark_through(&state.db, user, newest.id).await?;
+			return Ok(encode_response(
+				format,
+				&inbox::read(state, user).await?.unread,
+			));
+		}
+		_ => {
+			return Err(ApiError::not_found(format!(
+				"Unknown endpoint: /notification/{method}"
+			)));
+		}
+	}
+	let choices = choices::all(&state.db, user).await?;
+	Ok(encode_response(format, &choices))
+}
+
+fn arguments<T: DeserializeOwned>(headers: &HeaderMap, body: &Bytes, missing: &str) -> Result<T> {
+	let args: serde_json::Value = decode_body(headers, body)?;
+	serde_json::from_value(args).map_err(|_| ApiError::validation(missing))
+}
 
 /// Something worth telling someone: which thing, and when.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,15 +186,6 @@ impl Event {
 		}
 	}
 
-	/// What the budget's members need to be allowed to be told. Sorting and
-	/// bank connections are only for those who can do something about them.
-	fn needs(self) -> RoleLevel {
-		match self {
-			Self::ToSort { .. } | Self::BankStopped { .. } => RoleLevel::Editor,
-			_ => RoleLevel::Viewer,
-		}
-	}
-
 	/// The row it opens, when it is about one.
 	fn subject(self) -> Option<Uuid> {
 		match self {
@@ -141,6 +215,15 @@ impl Event {
 			Self::Joined { member } => format!("joined:{member}"),
 			Self::WeeklyReview { day } => format!("review:{day}"),
 		}
+	}
+}
+
+/// What a budget's members need to be allowed to be told. Sorting and bank
+/// connections are only for those who can do something about them.
+fn needs(topic: Topic) -> RoleLevel {
+	match topic {
+		Topic::ToSort | Topic::BankStopped => RoleLevel::Editor,
+		_ => RoleLevel::Viewer,
 	}
 }
 
@@ -218,7 +301,7 @@ pub(crate) async fn record_for(
 	if entity.archived_at.is_some() {
 		return Ok(vec![]);
 	}
-	let mut people = crate::api::budget::people_with(tx, entity, event.needs()).await?;
+	let mut people = crate::api::budget::people_with(tx, entity, needs(event.topic())).await?;
 	if let For::One(user) = whom {
 		people.retain(|person| *person == user);
 	}

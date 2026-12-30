@@ -240,7 +240,7 @@ pub(crate) async fn dispatch_rpc(
 		("appleIdp", "hasAccount") => boxed(|| sessions::has_account(&state, "apple", &headers)).await,
 
 		("notification", _) => {
-			boxed(|| crate::notifications::choices::dispatch(&state, &method, &headers, &body)).await
+			boxed(|| crate::notifications::dispatch(&state, &method, &headers, &body)).await
 		}
 
 		// Monthly Spending Cuts ("Saved from spending")

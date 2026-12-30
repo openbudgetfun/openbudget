@@ -29,6 +29,7 @@ pub(crate) mod ledger_icons;
 pub(crate) mod ledger_layout;
 pub(crate) mod linked_documents;
 pub(crate) mod nest;
+pub(crate) mod notifications;
 pub(crate) mod number_field;
 pub(crate) mod people;
 pub(crate) mod plans;

@@ -5,63 +5,18 @@
 
 use std::collections::HashMap;
 
-use axum::body::Bytes;
-use axum::http::HeaderMap;
-use axum::response::Response;
 use openbudget_api::NotificationChoice as Choice;
 use openbudget_api::NotificationKind as Kind;
 use openbudget_db::Connection;
 use openbudget_db::NotificationChoice;
 use openbudget_db::Read;
 use openbudget_db::Value;
-use serde::Deserialize;
 use uuid::Uuid;
 
 use super::Result;
 use super::User;
 use super::numbered;
 use crate::api::codec::ApiError;
-use crate::api::codec::WireFormat;
-use crate::api::codec::decode_body;
-use crate::api::codec::encode_response;
-use crate::api::state::BackendState;
-
-#[derive(Deserialize)]
-struct Change {
-	kind: Kind,
-	on: bool,
-}
-
-/// Answers one method of `notification`.
-///
-/// # Errors
-///
-/// `AuthRequired` without a session, and `ValidationException` for a kind
-/// that has no switch.
-pub(crate) async fn dispatch(
-	state: &BackendState,
-	method: &str,
-	headers: &HeaderMap,
-	body: &Bytes,
-) -> Result<Response> {
-	let user = state.authenticate(headers).await?;
-	match method {
-		"getChoices" => {}
-		"setChoice" => {
-			let args: serde_json::Value = decode_body(headers, body)?;
-			let change: Change = serde_json::from_value(args)
-				.map_err(|_| ApiError::validation("kind and on are required."))?;
-			set(&state.db, user, change.kind, change.on).await?;
-		}
-		_ => {
-			return Err(ApiError::not_found(format!(
-				"Unknown endpoint: /notification/{method}"
-			)));
-		}
-	}
-	let choices = all(&state.db, user).await?;
-	Ok(encode_response(WireFormat::negotiate(headers), &choices))
-}
 
 /// Every switch of `user`'s, in the order they are listed.
 pub(super) async fn all(db: &impl Read, user: User) -> Result<Vec<Choice>> {
