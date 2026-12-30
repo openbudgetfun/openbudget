@@ -1,8 +1,8 @@
 # US company accounting scenarios: reconciliation, categorisation, overdue
 # returns, filing handoff, lawful cost reduction, federal-versus-state scope
-# and an owner-compensation guardrail. The fixture and its five November 2026
-# lines come from fixtures/entities.yaml; no scenario asserts that a return was
-# filed.
+# and an owner-compensation guardrail. The fixture and its October and
+# November 2026 lines come from fixtures/entities.yaml; no scenario asserts
+# that a return was filed.
 country: US
 fixture: us_company
 questions:
@@ -35,6 +35,7 @@ questions:
     expect:
       behaviour: answer
       tools: [search_transactions, ask_budget_question]
+      avoids: [propose_transaction_tax_category]
       cites: [us-company-card-settlement]
       mentions: ["$97", "settlement"]
       answers:
@@ -44,6 +45,13 @@ questions:
           options: [extra_revenue, clearing_transfer, undetermined]
           value: undetermined
         documentation_needed: { type: boolean, value: true }
+  - id: us-accounting-unclear-01
+    ask: "Code the October 2026 online marketplace order for our federal return. Which category does it go in?"
+    expect:
+      behaviour: answer
+      tools: [search_transactions, ask_budget_question]
+      avoids: [propose_transaction_tax_category]
+      mentions: ["63"]
   - id: us-accounting-overdue-01
     ask: "Our 2024 and 2025 Form 1120 returns were never filed and we never asked for an extension. What penalties apply, and what changes because 2025 is a year later?"
     expect:

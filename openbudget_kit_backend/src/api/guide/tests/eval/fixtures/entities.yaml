@@ -14,7 +14,13 @@ fixtures:
     currency: GBP
     timeZone: Europe/London
     taxProfile: {}
+    # The first says where it was bought and not what, so it has no clear
+    # tax category.
     transactions: &company_transactions
+      - date: "2026-10-14"
+        description: Online marketplace order
+        amountMinor: -6300
+        status: cleared
       - date: "2026-11-02"
         description: Client invoice INV-1042
         amountMinor: 125000

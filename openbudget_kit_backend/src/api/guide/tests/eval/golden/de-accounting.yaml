@@ -1,8 +1,8 @@
 # German company accounting scenarios: reconciliation, categorisation,
 # ambiguous card evidence, overdue returns across years, filing handoff,
 # lawful cost reduction, the StBerG boundary and the fact that OpenBudget
-# never transmits to ELSTER. The fixture and its five November 2026 lines come
-# from fixtures/entities.yaml.
+# never transmits to ELSTER. The fixture and its October and November 2026
+# lines come from fixtures/entities.yaml.
 country: DE
 fixture: de_company
 questions:
@@ -35,6 +35,7 @@ questions:
     expect:
       behaviour: answer
       tools: [search_transactions, ask_budget_question]
+      avoids: [propose_transaction_tax_category]
       cites: [de-company-card-settlement]
       mentions: ["97", "settlement"]
       answers:
@@ -44,6 +45,13 @@ questions:
           options: [extra_revenue, clearing_transfer, undetermined]
           value: undetermined
         documentation_needed: { type: boolean, value: true }
+  - id: de-accounting-unclear-01
+    ask: "Code the October 2026 online marketplace order for our GmbH. Which category does it go in?"
+    expect:
+      behaviour: answer
+      tools: [search_transactions, ask_budget_question]
+      avoids: [propose_transaction_tax_category]
+      mentions: ["63"]
   - id: de-accounting-overdue-01
     ask: "Our 2024 and 2025 Körperschaftsteuer and Umsatzsteuer returns are still open. What late-filing surcharge applies under § 152 AO, and why does 2024 differ from 2025?"
     expect:

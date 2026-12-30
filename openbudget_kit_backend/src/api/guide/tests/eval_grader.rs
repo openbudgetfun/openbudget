@@ -247,6 +247,22 @@ fn then_a_tool_call_with_no_returned_result_fails() {
 	assert_eq!(failed(tools_expectation(), &run), gates(&[EvalGate::Tools]));
 }
 
+#[test]
+fn then_a_run_that_called_a_tool_it_avoids_fails() {
+	let expect = || expecting(GoldenBehaviour::Answer, |e| e.avoids = strings(&["propose_transaction_tax_category"]));
+	let proposed = run(RunArgs {
+		tools: &["propose_transaction_tax_category"],
+		successful: Some(&[]),
+		..RunArgs::default()
+	});
+	assert_eq!(failed(expect(), &proposed), gates(&[EvalGate::Tools]));
+	let asked = run(RunArgs {
+		tools: &["ask_budget_question"],
+		..RunArgs::default()
+	});
+	assert!(failed(expect(), &asked).is_empty());
+}
+
 // Given the cites gate
 
 fn cites_expectation() -> GoldenExpectation {

@@ -142,7 +142,7 @@ fn view_tools() -> [Value; 3] {
 		),
 		tool(
 			"ask_budget_question",
-			"Ask one short question with buttons when a chart or budget answer needs a detail you do not have, such as which month to show, or when you need evidence to classify a receipt or payment. Put one suggested reply per <Button action=\"ask\" value=\"...\"> or <Pressable action=\"ask\" ...> in document; the app sends the pressed value back as the next message. Use textFallback when the document cannot render.",
+			"Ask one short question with buttons when a chart or budget answer needs a detail you do not have, such as which month to show, or when it is unclear what a receipt or payment was for or which treatment fits it. A missing receipt alone is not a reason to ask. Put one suggested reply per <Button action=\"ask\" value=\"...\"> or <Pressable action=\"ask\" ...> in document; the app sends the pressed value back as the next message. Use textFallback when the document cannot render.",
 			json!({
 				"question": string_schema("The one question, in the person's language. Keep it short."),
 				"document": string_schema("Agent UI Markdown with one or more <Button action=\"ask\" value=\"...\"> answers. Example: <Row><Button action=\"ask\" value=\"2026-11\">November 2026</Button><Button action=\"ask\" value=\"2026-10\">October 2026</Button></Row>"),
