@@ -66,6 +66,7 @@ fn suggestion(id: &str, name: &str, steady: bool) -> Value {
 fn letter(id: &str, name: &str, count: i64, suggestion: Value) -> Value {
 	json!({
 		"payeeId": id, "description": null, "name": name, "count": count, "lockedCount": 0,
+		"readyCount": 0,
 		"firstDate": "2026-12-01", "lastDate": "2026-12-14",
 		"totals": [{"currencyCode": "GBP", "amountMinor": -1_250 * count}],
 		"rule": null, "suggestion": suggestion,
@@ -256,10 +257,19 @@ async fn payments_with_no_payee_make_no_rule() {
 			)
 			.await
 			.reply(sorted("filedCount", 3, "card"));
-			// More may have come while the last letter was put away.
+			// More came while the last letter was put away, and focus follows.
+			wait_for(&mut tester, "Nothing left to sort.").await;
+			let to = suggestion("eating", "Eating out", false);
+			api.list(page(vec![letter("tosca", "Tosca", 1, to)])).await;
+			wait_for(&mut tester, "Tosca").await;
+			assert!(name(&tester).props.focus_request.is_some());
+			press(&mut tester, &Finder::test_id("post-main")).await;
+			api.sorting("file", filing("tosca", "eating", false))
+				.await
+				.reply(sorted("filedCount", 1, "tosca"));
 			api.list(page(vec![])).await;
 			wait_for(&mut tester, "Nothing left to sort.").await;
-			wait_for(&mut tester, "You put 3 payments in their envelopes.").await;
+			wait_for(&mut tester, "You put 4 payments in their envelopes.").await;
 		})
 		.await;
 }
@@ -428,8 +438,66 @@ async fn what_the_rules_already_place_is_one_press_and_one_undo() {
 			)
 			.await
 			.reply(json!({"restoredCount": 14, "keptCount": 0, "ruleRestored": false}));
+			// The letters are back, behind the one the person is on.
 			api.list(three()).await;
-			wait_for(&mut tester, "Tesco").await;
+			wait_for_widget(&mut tester, &Finder::label("Letter 3 of 3")).await;
+			assert_eq!(name(&tester).props.text.as_deref(), Some("Kiosk"));
+		})
+		.await;
+}
+
+/// Whatever order the answers come in, a letter that was filed stays filed
+/// and one that was put back is there once.
+#[tokio::test]
+async fn a_read_from_before_a_press_never_undoes_it() {
+	LocalSet::new()
+		.run_until(async {
+			let mut post = three();
+			post["items"][0]["readyCount"] = json!(14);
+			post["readyCount"] = json!(16);
+			let (mut api, mut tester, _) = open(post.clone()).await;
+			let top = json!({"entityId": "home", "cursor": null});
+			press(&mut tester, &button("Put those 16 away")).await;
+			api.sorting("fileKnown", json!({"entityId": "home", "asOf": AS_OF}))
+				.await
+				.reply(sorted("filedCount", 0, "known"));
+			let early = api.sorting("list", top.clone()).await;
+
+			// Filed while that read is on its way, which answers last.
+			wait_enabled(&mut tester, &Finder::test_id("post-main")).await;
+			key(&mut tester, "post-letter-name", "Enter");
+			api.sorting("file", filing("tesco", "groceries", true))
+				.await
+				.reply(sorted("filedCount", 14, "tesco"));
+			wait_for(&mut tester, "Tosca").await;
+			wait_for(&mut tester, "Put those 2 away").await;
+			let again = api.sorting("list", top.clone()).await;
+			early.reply(post.clone());
+			api.quiet().await;
+			tester.pump();
+			tester.find(&Finder::label("Letter 1 of 2")).unwrap();
+			assert_eq!(name(&tester).props.text.as_deref(), Some("Tosca"));
+
+			// Undone while the second read is on its way.
+			key(&mut tester, "post-letter-name", "u");
+			let undo = json!({"entityId": "home", "undo": {"moves": ["tesco"], "rule": null}});
+			let restore = api.sorting("restore", undo).await;
+			restore.reply(json!({"restoredCount": 14, "keptCount": 0, "ruleRestored": true}));
+			wait_for(&mut tester, "Put those 16 away").await;
+			let latest = api.sorting("list", top).await;
+			let mut without = post.clone();
+			without["items"].as_array_mut().unwrap().remove(0);
+			without["groupCount"] = json!(2);
+			again.reply(without);
+			api.quiet().await;
+			tester.pump();
+			tester.find(&Finder::label("Letter 1 of 3")).unwrap();
+			assert_eq!(name(&tester).props.text.as_deref(), Some("Tesco"));
+
+			latest.reply(post);
+			api.quiet().await;
+			tester.pump();
+			tester.find(&Finder::label("Letter 1 of 3")).unwrap();
 		})
 		.await;
 }

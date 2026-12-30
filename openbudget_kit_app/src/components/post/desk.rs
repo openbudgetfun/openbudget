@@ -103,6 +103,12 @@ pub(super) struct Desk {
 	/// Counts the reads of the letters: only the latest one's answer counts.
 	reads: u64,
 	fetching: bool,
+	/// Whether the read on its way is of the whole post, whose answer takes
+	/// the place of every letter here.
+	from_top: bool,
+	/// Whether focus was last sent to the letter, so that it follows when
+	/// new post takes the place of an empty desk.
+	on_letter: bool,
 	as_of: String,
 	pub(super) ready_count: i64,
 	pub(super) locked_count: i64,
@@ -129,6 +135,13 @@ pub(super) struct Desk {
 impl Desk {
 	pub(super) fn letter(&self) -> Option<&UnsortedPayee> {
 		self.letters.get(self.at)
+	}
+
+	/// Where the letter for the same payee is.
+	fn find(&self, letter: &UnsortedPayee) -> Option<usize> {
+		self.letters.iter().position(|other| {
+			other.payee_id == letter.payee_id && other.description == letter.description
+		})
 	}
 
 	/// Turns to the letter at `at`, wrapping round.
@@ -210,7 +223,7 @@ impl Screen {
 		if !self.active() {
 			return;
 		}
-		let read = self.reading();
+		let read = self.reading(true);
 		self.desk.update(|desk| {
 			desk.problem = None;
 			if desk.load == Load::Failed {
@@ -229,15 +242,21 @@ impl Screen {
 			if !screen.latest(read) {
 				return;
 			}
+			let follow = screen
+				.desk
+				.with_untracked(|desk| desk.on_letter && desk.letters.is_empty());
 			screen.desk.update(|desk| {
 				desk.fetching = false;
 				let Ok(page) = page else {
-					if desk.load != Load::Ready {
+					if desk.load == Load::Ready {
+						desk.problem = Some(En.post_load_failed());
+					} else {
 						desk.load = Load::Failed;
 					}
 					return;
 				};
 				desk.load = Load::Ready;
+				let here = desk.letter().cloned();
 				desk.letters = page.items;
 				desk.letter_count = page.group_count;
 				desk.cursor = page.next_cursor;
@@ -246,16 +265,24 @@ impl Screen {
 				desk.locked_count = page.locked_count;
 				desk.other_count = page.other_count;
 				desk.filed_count = page.filed_count;
-				desk.turn_to(0);
+				// The letter in front of the person stays there if it can.
+				match here.and_then(|here| desk.find(&here)) {
+					Some(at) => desk.at = at,
+					None => desk.turn_to(0),
+				}
 			});
+			if follow {
+				screen.to_letter.request();
+			}
 		});
 	}
 
 	/// Starts a read of the letters, in place of one still on its way.
-	fn reading(&self) -> u64 {
+	fn reading(&self, from_top: bool) -> u64 {
 		self.desk.update(|desk| {
 			desk.reads += 1;
 			desk.fetching = true;
+			desk.from_top = from_top;
 		});
 		self.desk.with_untracked(|desk| desk.reads)
 	}
@@ -319,7 +346,7 @@ impl Screen {
 		let Some(cursor) = cursor else {
 			return;
 		};
-		let read = self.reading();
+		let read = self.reading(false);
 		let screen = self.clone();
 		tasks::spawn(async move {
 			let page = screen.page(Some(cursor)).await;
@@ -336,6 +363,25 @@ impl Screen {
 		});
 	}
 
+	fn focus_letter(&self) {
+		self.desk.update(|desk| desk.on_letter = true);
+		self.to_letter.request();
+	}
+
+	/// Brings the letters up to date after one was filed or put back. A read
+	/// of the whole post that is still on its way began before that press, so
+	/// its answer could undo it here: it starts again.
+	fn catch_up(&self) {
+		let again = self
+			.desk
+			.with_untracked(|desk| desk.letters.is_empty() || (desk.fetching && desk.from_top));
+		if again {
+			self.fetch();
+		} else {
+			self.look_ahead();
+		}
+	}
+
 	/// Turns one letter on or back.
 	pub(super) fn turn(&self, on: bool) {
 		if self
@@ -348,7 +394,7 @@ impl Screen {
 			let step = if on { 1 } else { desk.letters.len() - 1 };
 			desk.turn_to(desk.at + step);
 		});
-		self.to_letter.request();
+		self.focus_letter();
 		self.look_ahead();
 	}
 
@@ -445,10 +491,11 @@ impl Screen {
 					En.post_filed(sorted.count, &letter.name, &to.name)
 				};
 				screen.desk.update(|desk| {
-					let gone = desk.letters.iter().position(|other| same(other, &letter));
+					let gone = desk.find(&letter);
 					if let Some(gone) = gone {
 						desk.letters.remove(gone);
 						desk.letter_count -= 1;
+						desk.ready_count = (desk.ready_count - letter.ready_count).max(0);
 					}
 					desk.turn_to(gone.unwrap_or(desk.at));
 					desk.put_away += sorted.count;
@@ -461,13 +508,9 @@ impl Screen {
 						undo: sorted.undo,
 					});
 				});
-				screen.to_letter.request();
-				if screen.desk.with_untracked(|desk| desk.letters.is_empty()) {
-					// More may have come while the last ones were put away.
-					screen.fetch();
-				} else {
-					screen.look_ahead();
-				}
+				screen.focus_letter();
+				// With none left, more may have come in the meantime.
+				screen.catch_up();
 			},
 		);
 	}
@@ -519,6 +562,7 @@ impl Screen {
 			});
 		});
 		// What was pressed may be gone, and the way back is here.
+		self.desk.update(|desk| desk.on_letter = false);
 		self.to_undo.request();
 		self.fetch();
 		self.read_pile();
@@ -547,14 +591,21 @@ impl Screen {
 						desk.said.push_str(&En.post_kept(restored.kept_count));
 					}
 					if let Some(letter) = done.letter {
-						let at = desk.at.min(desk.letters.len());
-						desk.letters.insert(at, letter);
-						desk.letter_count += 1;
+						// A read that answered during the undo may have it already.
+						let at = desk.find(&letter).unwrap_or_else(|| {
+							let at = desk.at.min(desk.letters.len());
+							desk.ready_count += letter.ready_count;
+							desk.letters.insert(at, letter);
+							desk.letter_count += 1;
+							at
+						});
 						desk.turn_to(at);
 					}
 				});
-				screen.to_letter.request();
-				if !one {
+				screen.focus_letter();
+				if one {
+					screen.catch_up();
+				} else {
 					screen.fetch();
 					screen.read_pile();
 				}
@@ -612,8 +663,4 @@ impl Screen {
 			});
 		});
 	}
-}
-
-fn same(one: &UnsortedPayee, other: &UnsortedPayee) -> bool {
-	one.payee_id == other.payee_id && one.description == other.description
 }

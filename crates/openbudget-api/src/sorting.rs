@@ -63,6 +63,10 @@ pub struct UnsortedPayee {
 	/// How many more are in a closed or booked period.
 	#[serde(default)]
 	pub locked_count: i64,
+	/// How many of these the budget's own rules and history place without
+	/// asking: this payee's part of [`UnsortedPage::ready_count`].
+	#[serde(default)]
+	pub ready_count: i64,
 	pub first_date: String,
 	pub last_date: String,
 	pub totals: Vec<SortingTotal>,
