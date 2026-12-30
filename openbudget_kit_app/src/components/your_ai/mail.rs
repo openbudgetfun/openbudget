@@ -14,13 +14,15 @@ use crate::theme::*;
 
 /// The picture on a stamp.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Doodle {
+pub(crate) enum Doodle {
 	/// An app you talk to.
 	Chat,
 	/// An app in a terminal.
 	Terminal,
 	/// An app that edits code.
 	Pointer,
+	/// An envelope, for the payments that go in one.
+	Envelope,
 }
 
 impl Doodle {
@@ -37,6 +39,10 @@ impl Doodle {
 			],
 			Self::Pointer => &[
 				"M9 5C16 12 24 18 32 23C28 23.5 24 24 20.5 24.5C18 28 15.5 31.5 13 35C11.5 25 10 15 9 5Z",
+			],
+			Self::Envelope => &[
+				"M4 10C14 9.4 26 9.6 36 10C36.5 17 36.3 24 36 31C25 31.5 14 31.4 4 31C3.6 24 3.7 17 4 10Z",
+				"M5 11C10 15.5 15 19 20 22C25 19 30 15.5 35 11",
 			],
 		}
 	}
@@ -121,7 +127,7 @@ fn on_stamp(stroke: &str) -> String {
 }
 
 /// The stamp of an app. It carries no name: the letter says who it is to.
-pub(super) fn stamp(hue: Hue, doodle: Doodle) -> Element {
+pub(crate) fn stamp(hue: Hue, doodle: Doodle) -> Element {
 	let mut drawing = InkDrawing::new(STAMP.0.into(), STAMP.1.into(), InkScaling::Fit);
 	let edge = perforated(STAMP.0, STAMP.1);
 	drawing.push_fill(edge.clone(), hue.wash);
@@ -139,7 +145,7 @@ pub(super) fn stamp(hue: Hue, doodle: Doodle) -> Element {
 /// A postmark: inked round `words` once the app has been here, and an empty
 /// ring of dashes until then. Its waves run to the right, over the stamp. The
 /// ring has room for one short line, and grows with the reader's text size.
-pub(super) fn postmark(words: Option<&str>, ink: Tone) -> Element {
+pub(crate) fn postmark(words: Option<&str>, ink: Tone) -> Element {
 	let mut drawing = InkDrawing::new(150.0, 86.0, InkScaling::Fit);
 	if words.is_some() {
 		drawing.push_stroke(
@@ -196,7 +202,7 @@ pub(super) fn postmark(words: Option<&str>, ink: Tone) -> Element {
 
 /// The dashed edge and pale fill of a letter nobody has written yet. A
 /// stretched drawing stretches its dashes, so each layout has its own.
-pub(super) fn unwritten(wide: bool) -> Element {
+pub(crate) fn unwritten(wide: bool) -> Element {
 	let (width, height) = if wide { (1000.0, 210.0) } else { (350.0, 330.0) };
 	const INSET: f32 = 1.5;
 	const CORNER: f32 = 9.0;
@@ -243,7 +249,7 @@ pub(super) fn unwritten(wide: bool) -> Element {
 }
 
 /// A pen line under a word, filling its parent's width.
-pub(super) fn pen_line(ink: Tone, width: f32) -> Element {
+pub(crate) fn pen_line(ink: Tone, width: f32) -> Element {
 	let mut drawing = InkDrawing::new(120.0, 4.0, InkScaling::Stretch);
 	drawing.push_stroke("M1 2.2C40 1.4 80 2.8 119 1.9".into(), ink, width);
 	View()
@@ -261,7 +267,7 @@ mod tests {
 	#[test]
 	fn a_stamp_is_drawable_and_stays_on_its_paper() {
 		let mut paths = vec![(perforated(STAMP.0, STAMP.1), STAMP.0, STAMP.1)];
-		for doodle in [Doodle::Chat, Doodle::Terminal, Doodle::Pointer] {
+		for doodle in [Doodle::Chat, Doodle::Terminal, Doodle::Pointer, Doodle::Envelope] {
 			paths.extend(
 				doodle
 					.strokes()

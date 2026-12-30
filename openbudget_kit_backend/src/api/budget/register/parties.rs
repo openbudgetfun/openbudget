@@ -62,7 +62,7 @@ impl Register {
 		.insert(&self.tx)
 		.await?)
 	}
-	async fn for_payee(&self, k: Book, pid: Pid) -> Result<Option<TransactionRule>> {
+	pub(super) async fn for_payee(&self, k: Book, pid: Pid) -> Result<Option<TransactionRule>> {
 		let r = TransactionRule::query()
 			.filter(|r| r.payee_id.eq(pid))
 			.first(&self.tx)

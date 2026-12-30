@@ -4,7 +4,7 @@
 //! Tearing a letter up is immediate: the app's sign-in stops working at once,
 //! and an access token stops working at its next request.
 
-mod mail;
+pub(crate) mod mail;
 mod writing;
 
 use leptoskit::native::Role;

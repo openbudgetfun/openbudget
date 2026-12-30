@@ -324,6 +324,7 @@ impl Register {
 				| "findMatchingEnvelope"
 				| "lastUsedEnvelopeId"
 				| "suggest" | "stats"
+				| "count" | "sorted"
 		);
 		match (endpoint, m) {
 			("transaction", "list") => ids.push(id(v.get("query").unwrap_or(v), "entityId")?),
@@ -527,7 +528,10 @@ pub(super) async fn dispatch(
 			"transactionRule",
 			"create" | "update" | "delete" | "list" | "get" | "findMatchingEnvelope" | "upsert"
 				| "suggest"
-		) | ("sorting", "list" | "file" | "fileKnown" | "undo")
+		) | (
+			"sorting",
+			"list" | "count" | "sorted" | "file" | "fileKnown" | "undo" | "restore"
+		)
 	) {
 		return Ok(None);
 	}
@@ -553,7 +557,12 @@ pub(crate) async fn call(state: &BackendState, user: User, endpoint: &str, m: &s
 ///
 /// Whatever the route answers for the same arguments.
 pub(crate) async fn file_by_app(state: &BackendState, user: User, v: &Value) -> Result<Value> {
-	call_for(state, user, true, "sorting", "file", v).await
+	let mut filed = call_for(state, user, true, "sorting", "file", v).await?;
+	// Undoing a press is the app's own screen's.
+	if let Some(filed) = filed.as_object_mut() {
+		filed.remove("undo");
+	}
+	Ok(filed)
 }
 
 async fn call_for(

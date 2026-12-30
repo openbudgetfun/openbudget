@@ -45,6 +45,7 @@ pub(crate) mod plan_structure;
 pub(crate) mod plan_table;
 pub(crate) mod plan_upcoming;
 pub(crate) mod planning;
+pub(crate) mod post;
 pub(crate) mod reflect_worth;
 
 pub(crate) mod sketch;

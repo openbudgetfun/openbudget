@@ -966,11 +966,16 @@ pub fn Page(route: &Plan, navigation: &Navigation) -> Element {
 					banner(&month, this_month, &money, &selection, can_fill)
 						.test_id("plan-banner"),
 				);
+			let letters = crate::components::post::waiting(&session, &month.entity_id);
 			body = body
 				.child(depth.line(&month))
 				.children(crate::components::plan_depth::cards::section(&session, navigation, &month))
 				.children(plan_coach::first_payday(&month, &selection))
-				.child(View().class("flex-row flex-wrap gap-2").children((month.summary.uncategorized_minor < 0).then(|| {
+				.child(View().class("flex-row flex-wrap gap-2").children(letters.map(|letters| {
+					crate::components::post::plan_chip(navigation, &month.entity_id, letters)
+				}))
+				// What no letter holds, such as the rest of a split.
+				.children((letters.is_none() && month.summary.uncategorized_minor < 0).then(|| {
 					// Something to sort, so it wears the sun wash of things to
 					// do and opens the spending that needs a category.
 					let figure = budget_amount(

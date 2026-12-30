@@ -1,5 +1,27 @@
 # Transaction Review Flow (iOS)
 
+## Sort the day's post
+
+Payments with no envelope wait in **The day's post**, one letter for each
+payee. Open it from **letters to sort** on the Plan, from **More**, or from the
+**Uncategorised** view of an account.
+
+- **Always Groceries** puts the letter's payments in Groceries and makes that
+  the payee's rule, so later ones go there too.
+- **Just these 14** moves those payments and makes no rule.
+- **Another envelope** opens your envelopes. **Later** turns to the next letter.
+- **Undo**, under the letter, takes back the last press, with the rule it made.
+  Press it again for the one before.
+
+On a keyboard, Enter presses a letter's first button, the arrow keys turn the
+letters and U undoes.
+
+**Already sorted** lists what was filed without asking you: by your rules, by
+your earlier choices, or by a connected AI app. **Take back** returns a pile to
+the post.
+
+## Review on iOS
+
 Use this flow to keep your budget accurate by approving and categorizing
 incoming transactions.
 
