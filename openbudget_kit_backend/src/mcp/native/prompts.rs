@@ -27,6 +27,7 @@ use crate::api::state::BackendState;
 use crate::api::state::RoleLevel;
 use crate::api::state::parse_id;
 use crate::mcp::AccessLevel;
+use crate::mcp::catalog::CATALOG_DATA;
 
 const RULES_URI: &str = "openbudget://guide/rules";
 const NEVER_SUGGEST_URI: &str = "openbudget://guide/never-suggest";
@@ -110,6 +111,7 @@ fn section(from: Option<&str>, to: Option<&str>) -> &'static str {
 
 /// The rules for an outside model at `level`.
 fn rules(level: AccessLevel) -> String {
+	let changes_write = format!("{CHANGES_WRITE}\n- {}", CATALOG_DATA.instructions.ask_which);
 	[
 		section(None, Some("Budgeting")),
 		BUDGETING,
@@ -117,7 +119,7 @@ fn rules(level: AccessLevel) -> String {
 		match level {
 			AccessLevel::Read => CHANGES_READ,
 			AccessLevel::Propose => CHANGES_PROPOSE,
-			AccessLevel::Write => CHANGES_WRITE,
+			AccessLevel::Write => changes_write.as_str(),
 		},
 		section(Some("Style"), None),
 	]
@@ -256,7 +258,7 @@ pub(super) async fn render(
 		"cut_spending" => cut_spending(level, args)?,
 		other => return Err(ApiError::validation(format!("Unknown prompt: {other}"))),
 	};
-	let description = crate::mcp::catalog::CATALOG_DATA
+	let description = CATALOG_DATA
 		.prompts
 		.iter()
 		.find(|prompt| prompt.name == name)
@@ -369,6 +371,8 @@ mod tests {
 		] {
 			let rules = rules(level);
 			assert!(rules.contains(says));
+			let asks_which = rules.contains(&CATALOG_DATA.instructions.ask_which);
+			assert_eq!(asks_which, level == AccessLevel::Write);
 			assert_eq!(rules.matches("\nChanges\n").count(), 1);
 			for heading in ["Facts", "Budgeting", "Monthly spending cuts", "Debts", "Life goals", "Style"] {
 				assert_eq!(rules.matches(&format!("\n{heading}\n")).count(), 1, "{heading}");

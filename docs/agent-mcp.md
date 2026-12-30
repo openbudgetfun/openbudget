@@ -271,6 +271,19 @@ This makes an app stop and show what it is about to do. It does not prove that
 the person said yes: an app could send the code back by itself. Someone who
 wants every change to wait for them can connect the app at the suggest level.
 
+### Asking which one
+
+"Change the Supermarket payment" can fit many payments. The server instructions
+of a connection with full control, the `money_guide` prompt and the plugin's
+skill all carry one sentence, `askWhich` in `catalog.json`: when the person's
+words fit several existing items and they did not say which, the app asks before
+it changes any. It covers every tool that changes an existing item, and
+`update_transaction` says it again. It asks for nothing when only one fits, or
+when the person said "the latest", a date or "all of them".
+
+This is an instruction, not a check: the server cannot see what the person said,
+so it does not refuse an app that picks one by itself.
+
 ### Whose choice an envelope is
 
 OpenBudget learns where a payee's payments go from the envelopes a person
