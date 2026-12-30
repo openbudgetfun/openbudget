@@ -52,8 +52,8 @@ this.
 `attach-downloads.sh` holds the full list of files. A missing or extra file, or one that differs from
 its checksum, stops the run. A release build restores nothing from a cache.
 
-The Mac files can also be [signed and notarized](desktop-signing.md) between the build and that check.
-Once that is switched on, a release never falls back to unsigned files.
+The Mac and Windows files can also be [signed](desktop-signing.md) between the build and that check, each
+with a switch of its own. Once one is switched on, a release never falls back to unsigned files for it.
 
 A pull request that changes the desktop apps or the packaging runs the same builds and the same check of the whole set,
 with no secret, and attaches nothing.

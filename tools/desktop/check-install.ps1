@@ -1,6 +1,7 @@
 # The Windows half of check-install.sh. GitHub's own account is an
 # administrator, so this makes a normal one and does everything as that person:
 # starts the app from the .zip, then installs, uses and uninstalls it.
+# With SIGNER set, every program must be signed in that name.
 param([string]$Files, [string]$Name, [string]$Out, [switch]$Inside)
 $ErrorActionPreference = 'Stop'
 $version = $Name -replace '^.*-v', ''
@@ -38,6 +39,9 @@ function Get-Subsystem([string]$program) {
     $header = [BitConverter]::ToInt32($bytes, 0x3C)
     switch ([BitConverter]::ToUInt16($bytes, $header + 0x5C)) { 2 { 'window' } 3 { 'console' } }
 }
+function Assert-Signed([string[]]$programs) {
+    if ($env:SIGNER) { & "$PSScriptRoot\check-signatures.ps1" -Signer $env:SIGNER -Files $programs }
+}
 # Everything under this account that OpenBudget or its app kit is named in.
 function Get-Traces {
     $named = 'openbudget|leptoskit'
@@ -65,6 +69,7 @@ try {
 
     $unpacked = "$env:USERPROFILE\unpacked"
     Expand-Archive "$Files\$Name.zip" $unpacked
+    Assert-Signed "$Files\$Name.exe", "$unpacked\OpenBudgetApp.exe", "$unpacked\openbudget.exe"
     Assert 'The unpacked command' (& "$unpacked\openbudget.exe" --version) "openbudget $version"
     Assert 'The app opens a' (Get-Subsystem "$unpacked\OpenBudgetApp.exe") 'window'
     & "$PSScriptRoot\check-windows.ps1" -App "$unpacked\OpenBudgetApp.exe" -Out "$Out\unpacked"
@@ -73,6 +78,7 @@ try {
         '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$Out\setup.log`"")
     Assert 'The installer ended with' $install.ExitCode 0
     $app = "$env:LOCALAPPDATA\Programs\OpenBudget"
+    Assert-Signed "$app\OpenBudgetApp.exe", "$app\openbudget.exe", "$app\unins000.exe"
     $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\com.openbudget.app_is1'
     Assert 'Installed as' $entry.DisplayName 'OpenBudget'
     Assert "The app's version" $entry.DisplayVersion $version

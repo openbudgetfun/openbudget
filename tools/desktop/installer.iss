@@ -26,6 +26,12 @@ ChangesEnvironment=yes
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+#ifdef Uninstaller
+; The folder of the uninstaller that sign-windows.sh has signed. Setup also
+; starts from a copy of it, so that copy is signed as well.
+SignedUninstaller=yes
+SignedUninstallerDir={#Uninstaller}
+#endif
 
 [InstallDelete]
 ; An update must not leave the last version's assets behind.

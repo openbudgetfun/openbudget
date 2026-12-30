@@ -73,12 +73,12 @@ windows)
 		echo "archive: a program needs the Visual C++ runtime" >&2
 		exit 1
 	fi
-	# Signing for Windows goes here, once there is a certificate: first
-	# OpenBudgetApp.exe and openbudget.exe, before either file is built from
-	# them, then the installer that Inno Setup writes below.
 	(cd "$package" && 7z a -bso0 -tzip "$(cygpath -w "$out/$name.zip")" .)
+	# With sign-windows.sh, the folder that holds the signed uninstaller.
+	signed=()
+	[[ -z ${UNINSTALLER:-} ]] || signed=("/DUninstaller=$(cygpath -w "$UNINSTALLER")")
 	MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Qp \
-		"/DVersion=$version" "/DPackage=$(cygpath -w "$package")" \
+		"/DVersion=$version" "/DPackage=$(cygpath -w "$package")" ${signed[@]+"${signed[@]}"} \
 		"/O$(cygpath -w "$out")" "/F$name" "$(cygpath -w "$here/installer.iss")"
 	;;
 *)

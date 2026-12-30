@@ -138,6 +138,8 @@ jobs:
         run: bash tests/test_release_versioning.sh
       - name: run signing readiness contract tests
         run: bash tests/test_signing_readiness.sh
+      - name: run Windows signing contract tests
+        run: bash tests/test_sign_windows.sh
 
   # Reports on every pull request so it can be a required check: it passes at
   # once unless the commit under test is the release PR. Keep it free of

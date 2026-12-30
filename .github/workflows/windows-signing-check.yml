@@ -1,0 +1,71 @@
+name: windows-signing-check
+
+# Signs one small file with the real certificate and checks it, so that the
+# account can be tried before a release depends on it. It publishes nothing.
+# See docs/store/desktop-signing.md.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  sign:
+    name: Sign and check one file
+    if: github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: windows-release
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            .github/actions/sign-windows
+            tools/desktop
+          persist-credentials: false
+
+      - name: Require the signing account's values
+        id: values
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          WINDOWS_SIGNER_NAME: ${{ vars.WINDOWS_SIGNER_NAME }}
+        run: bash tools/desktop/sign-windows.sh values
+
+      - name: Make a file to sign
+        id: made
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'signing-check.ps1'
+          "Write-Output 'OpenBudget signing check'" | Set-Content $file
+          "file=$file" >> $env:GITHUB_OUTPUT
+
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign it
+        uses: ./.github/actions/sign-windows
+        with:
+          files: ${{ steps.made.outputs.file }}
+          endpoint: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          account: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          profile: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+
+      - name: Check it as a release does
+        env:
+          FILE: ${{ steps.made.outputs.file }}
+          SIGNER: ${{ steps.values.outputs.signer }}
+        run: tools/desktop/check-signatures.ps1 -Signer $env:SIGNER -Files $env:FILE
