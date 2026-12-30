@@ -1,5 +1,7 @@
 //! Walks the real screens against a server that answers by path, with a
 //! bank the test can change while they are open.
+mod token;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -17,6 +19,7 @@ use tokio::task::LocalSet;
 
 use super::CHOOSE;
 use super::CONNECT_MONZO;
+use super::CONNECT_TOKEN;
 use super::Context;
 use super::DETAILS;
 use super::TEST_BANK_FEEDS;
@@ -33,12 +36,17 @@ const MONZO_PAGE: &str = "https://auth.monzo.test/?state=synthetic";
 struct World {
 	feeds: Vec<Value>,
 	connection: Option<Value>,
+	/// Whose setup tokens the server takes.
+	hosts: Vec<&'static str>,
+	/// The connections made with one.
+	tokens: Vec<Value>,
 	/// What comparing answers, first to last.
 	checks: Vec<Value>,
 	/// Paths that do not get through.
 	down: Vec<&'static str>,
-	/// Paths the server says no to.
+	/// Paths the server says no to, and how it says so.
 	refused: Vec<&'static str>,
+	refusal: &'static str,
 	asked: Vec<(String, Value)>,
 	budgets: Vec<Value>,
 }
@@ -77,7 +85,7 @@ fn check(difference: i64) -> Value {
 	})
 }
 
-fn answer(world: &World, path: &str, body: &Value) -> Value {
+fn answer(world: &mut World, path: &str, body: &Value) -> Value {
 	match path {
 		"entity/list" => json!(world.budgets),
 		"account/list" => json!([{
@@ -106,6 +114,26 @@ fn answer(world: &World, path: &str, body: &Value) -> Value {
 			});
 			json!({"banks":banks,"plaid":false})
 		}
+		"bankFeed/open" | "bankFeed/attach" | "bankFeed/unlink" => {
+			let mut feeds = world.feeds.iter_mut();
+			let Some(feed) = feeds.find(|feed| feed["id"] == body["feedId"]) else {
+				return json!([]);
+			};
+			(feed["accountId"], feed["state"]) = match path {
+				"bankFeed/unlink" => (Value::Null, json!("ignored")),
+				"bankFeed/attach" => (body["accountId"].clone(), json!("linked")),
+				_ => (json!("made"), json!("linked")),
+			};
+			feed.clone()
+		}
+		"simplefin/offer" => json!({"available":!world.hosts.is_empty(),"hosts":world.hosts}),
+		"simplefin/connections" => json!(world.tokens),
+		"simplefin/connect" | "simplefin/sync" => world.tokens[0].clone(),
+		"simplefin/disconnect" => {
+			world.tokens.clear();
+			world.feeds.clear();
+			Value::Null
+		}
 		"monzo/offer" => json!({"available":true,"redirectUrl":BACK}),
 		"monzo/connections" => json!(world.connection.iter().collect::<Vec<_>>()),
 		"monzo/start" => {
@@ -118,20 +146,34 @@ fn answer(world: &World, path: &str, body: &Value) -> Value {
 
 /// Opens `route` on a phone, with a server that answers from the world.
 async fn open(route: impl Into<Route>, feeds: Vec<Value>) -> (WidgetTester, Navigation, Shared) {
+	open_with(route, budget("home", "Household"), |world| world.feeds = feeds).await
+}
+
+/// As [`open`], for someone's `budget` in the world `set` makes.
+async fn open_with(
+	route: impl Into<Route>,
+	budget: Value,
+	set: impl FnOnce(&mut World),
+) -> (WidgetTester, Navigation, Shared) {
 	TEST_BANK_FEEDS.set(true);
 	crate::navigation::TEST_WIDTH.set(390.0);
 	let mut api = Fixture::new().await;
 	api.session
-		.remember_entities([serde_json::from_value(budget("home", "Household")).unwrap()]);
-	let world = Rc::new(RefCell::new(World {
-		feeds,
+		.remember_entities([serde_json::from_value(budget.clone()).unwrap()]);
+	let mut world = World {
+		feeds: Vec::new(),
 		connection: None,
+		hosts: Vec::new(),
+		tokens: Vec::new(),
 		checks: Vec::new(),
 		down: Vec::new(),
 		refused: Vec::new(),
+		refusal: "ValidationException",
 		asked: Vec::new(),
-		budgets: vec![budget("home", "Household")],
-	}));
+		budgets: vec![budget],
+	};
+	set(&mut world);
+	let world = Rc::new(RefCell::new(world));
 	let (mut tester, navigation) = mount(api.session.clone(), route);
 	resize(&mut tester, 390.0, 844.0);
 	let serving = world.clone();
@@ -149,12 +191,13 @@ async fn open(route: impl Into<Route>, feeds: Vec<Value>) -> (WidgetTester, Navi
 			if world.down.contains(&request.path.as_str()) {
 				request.fail(503, json!({}));
 			} else if world.refused.contains(&request.path.as_str()) {
-				request.fail(400, json!({"code":"ValidationException"}));
+				let refusal = json!({"code":world.refusal});
+				request.fail(400, refusal);
 			} else if request.path == "bankFeed/reconcile" {
 				let check = world.checks.remove(0);
 				request.reply(check);
 			} else {
-				let answer = answer(&world, &request.path, &request.body);
+				let answer = answer(&mut world, &request.path, &request.body);
 				request.reply(answer);
 			}
 		}
@@ -262,6 +305,15 @@ async fn an_account_with_no_bank_offers_to_connect_one() {
 				.map(|body| body["query"].as_str().unwrap().to_owned())
 				.collect::<Vec<_>>();
 			assert_eq!(searches[..2], ["", "revo"], "asked once typing pauses");
+			// A bank that is not listed has no name to put in the title.
+			press(&mut tester, &button(En.bank_choose_unlisted())).await;
+			wait_for(&mut tester, En.bank_choose_file_about()).await;
+			wait_for(&mut tester, En.bank_choose_unlisted()).await;
+			press(
+				&mut tester,
+				&button(&format!("Back to {}", En.bank_choose_back())),
+			)
+			.await;
 			press(&mut tester, &button("Monzo")).await;
 			wait_for(&mut tester, En.bank_choose_monzo_about()).await;
 			press(&mut tester, &button(En.bank_choose_monzo())).await;
@@ -625,7 +677,7 @@ async fn newer_figures_wait_only_for_a_sheet_with_a_draft() {
 			};
 			let linked = feed(json!("working"));
 			assert!(!waits(account(), &linked));
-			for sheet in [CHOOSE, CONNECT_MONZO, DETAILS, "reconcile"] {
+			for sheet in [CHOOSE, CONNECT_MONZO, CONNECT_TOKEN, DETAILS, "reconcile"] {
 				assert!(!waits(account().with_sheet(sheet), &linked), "{sheet}");
 			}
 			for sheet in ["add", "transfer", "import", "account"] {
