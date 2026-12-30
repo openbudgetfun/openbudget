@@ -1,0 +1,43 @@
+name: sign-windows
+description: Sign files with Microsoft Artifact Signing, as the account that `azure/login` signed in
+inputs:
+  files:
+    description: Full paths of the files, one a line
+    required: true
+  endpoint:
+    description: Address of the region that the signing account is in
+    required: true
+  account:
+    description: Name of the Artifact Signing account
+    required: true
+  profile:
+    description: Name of the certificate profile
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      with:
+        endpoint: ${{ inputs.endpoint }}
+        signing-account-name: ${{ inputs.account }}
+        certificate-profile-name: ${{ inputs.profile }}
+        files: ${{ inputs.files }}
+        file-digest: SHA256
+        # The certificate lasts about three days. The timestamp keeps a file
+        # trusted after that.
+        timestamp-rfc3161: http://timestamp.acs.microsoft.com
+        timestamp-digest: SHA256
+        description: OpenBudget
+        description-url: https://openbudget.fun
+        # Only the sign-in from `azure/login` counts.
+        exclude-environment-credential: true
+        exclude-workload-identity-credential: true
+        exclude-managed-identity-credential: true
+        exclude-shared-token-cache-credential: true
+        exclude-visual-studio-credential: true
+        exclude-visual-studio-code-credential: true
+        exclude-azure-cli-credential: false
+        exclude-azure-powershell-credential: true
+        exclude-azure-developer-cli-credential: true
+        exclude-interactive-browser-credential: true

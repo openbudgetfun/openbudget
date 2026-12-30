@@ -10,10 +10,12 @@ run-name: downloads ${{ inputs.tag || github.event.workflow_run.head_sha || gith
 #
 # With the repository variable MAC_DOWNLOAD_SIGNING_ENABLED set to `true`, the
 # Mac files are signed and notarized first, and a release without that fails.
+# WINDOWS_DOWNLOAD_SIGNING_ENABLED does the same for the Windows files.
 # See docs/store/desktop-signing.md.
 on:
   pull_request:
     paths:
+      - .github/actions/sign-windows/**
       - .github/workflows/cli-build.yml
       - .github/workflows/desktop.yml
       - .github/workflows/downloads.yml
@@ -203,17 +205,258 @@ jobs:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: bash tools/desktop/check-install.sh macos signed "openbudget-app-aarch64-apple-darwin-v$VERSION" desktop-check
 
+  # Runs no build code either. Its environment holds no password: Azure trusts
+  # the job itself, by the environment's name, and only `main` may use that.
+  sign-windows:
+    name: Sign the Windows files
+    needs: [preflight, command, app]
+    if: >-
+      github.repository == 'openbudgetfun/openbudget' && github.ref == 'refs/heads/main' &&
+      vars.WINDOWS_DOWNLOAD_SIGNING_ENABLED == 'true' && needs.preflight.outputs.release == 'true'
+    # Microsoft's action does not run on Windows for Arm.
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: windows-release
+    outputs:
+      signer: ${{ steps.values.outputs.signer }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: |
+            .github/actions/sign-windows
+            scripts
+            tools/desktop
+          persist-credentials: false
+
+      - name: Require the signing account's values
+        id: values
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          WINDOWS_SIGNING_ENDPOINT: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          WINDOWS_SIGNING_ACCOUNT: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          WINDOWS_SIGNING_PROFILE: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+          WINDOWS_SIGNER_NAME: ${{ vars.WINDOWS_SIGNER_NAME }}
+        run: bash tools/desktop/sign-windows.sh values
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openbudget-*-pc-windows-msvc
+          path: unsigned
+          merge-multiple: true
+
+      - name: Unpack the programs
+        id: programs
+        run: bash tools/desktop/sign-windows.sh prepare unsigned "$VERSION" work
+
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign the programs
+        uses: ./.github/actions/sign-windows
+        with:
+          files: ${{ steps.programs.outputs.files }}
+          endpoint: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          account: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          profile: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+
+      - name: Check them and make the installer
+        id: installer
+        env:
+          SIGNER: ${{ steps.values.outputs.signer }}
+        run: bash tools/desktop/sign-windows.sh installer work "$VERSION" "$SIGNER"
+
+      - name: Sign the installer
+        uses: ./.github/actions/sign-windows
+        with:
+          files: ${{ steps.installer.outputs.files }}
+          endpoint: ${{ vars.WINDOWS_SIGNING_ENDPOINT }}
+          account: ${{ vars.WINDOWS_SIGNING_ACCOUNT }}
+          profile: ${{ vars.WINDOWS_SIGNING_PROFILE }}
+
+      - name: Check every download and write the checksums
+        env:
+          SIGNER: ${{ steps.values.outputs.signer }}
+        run: bash tools/desktop/sign-windows.sh finish work "$VERSION" "$SIGNER" signed
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-windows
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
+  check-signed-windows:
+    name: Install the signed Windows app
+    needs: [preflight, sign-windows]
+    if: ${{ !cancelled() && needs.sign-windows.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.preflight.outputs.sha }}
+          sparse-checkout: tools/desktop
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-windows
+          path: signed
+
+      - name: Install, start, use and remove the app
+        shell: bash
+        env:
+          SIGNER: ${{ needs.sign-windows.outputs.signer }}
+          VERSION: ${{ needs.preflight.outputs.version }}
+        run: bash tools/desktop/check-install.sh windows signed "openbudget-app-x86_64-pc-windows-msvc-v$VERSION" desktop-check
+
+  # A pull request takes the same steps with a certificate made on the spot. It
+  # cannot sign in to Azure, and nothing it signs leaves the computer.
+  rehearse-windows:
+    name: Rehearse signing the Windows files
+    needs: [command, app]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.command.result == 'success' && needs.app.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      SIGNER: OpenBudget rehearsal
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          sparse-checkout: |
+            .github/actions/sign-windows
+            scripts
+            tools/desktop
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: openbudget-*-pc-windows-msvc
+          path: unsigned
+          merge-multiple: true
+
+      - name: Unpack the programs
+        id: programs
+        run: |
+          app=(unsigned/openbudget-app-*.zip)
+          version="$(basename "${app[0]}" .zip)"
+          version="${version##*-v}"
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+          bash tools/desktop/sign-windows.sh prepare unsigned "$version" work
+
+      - name: Refuse files that are signed wrongly or not at all
+        shell: pwsh
+        env:
+          FILES: ${{ steps.programs.outputs.files }}
+        run: tools/desktop/rehearse-windows.ps1 refuse
+
+      # Installs Microsoft's tools as a release does, up to the sign-in that a
+      # pull request does not have.
+      - name: Ask Microsoft without a sign-in
+        id: refused
+        continue-on-error: true
+        uses: ./.github/actions/sign-windows
+        with:
+          files: ${{ steps.programs.outputs.files }}
+          endpoint: https://weu.codesigning.azure.net
+          account: openbudget-rehearsal
+          profile: openbudget-rehearsal
+
+      - name: Stop when Microsoft did not sign the programs
+        env:
+          OUTCOME: ${{ steps.refused.outcome }}
+        run: |
+          echo "Microsoft's action ended with: $OUTCOME"
+          [[ $OUTCOME == failure ]]
+          if said="$(bash tools/desktop/sign-windows.sh installer work "$VERSION" "$SIGNER" 2>&1)"; then
+            echo "::error::unsigned programs were packed"
+            exit 1
+          fi
+          echo "$said"
+          grep -q NotSigned <<<"$said"
+          [[ ! -e work/signed ]]
+
+      - name: Sign the programs
+        shell: pwsh
+        env:
+          FILES: ${{ steps.programs.outputs.files }}
+        run: tools/desktop/rehearse-windows.ps1 sign
+
+      - name: Check them and make the installer
+        id: installer
+        run: bash tools/desktop/sign-windows.sh installer work "$VERSION" "$SIGNER"
+
+      - name: Sign the installer
+        shell: pwsh
+        env:
+          FILES: ${{ steps.installer.outputs.files }}
+        run: tools/desktop/rehearse-windows.ps1 sign
+
+      - name: Check every download and write the checksums
+        run: |
+          bash tools/desktop/sign-windows.sh finish work "$VERSION" "$SIGNER" signed
+          diff <(cd unsigned && ls) <(cd signed && ls)
+          ls -l signed
+
+      - name: Install, start, use and remove the signed app
+        run: bash tools/desktop/check-install.sh windows signed "openbudget-app-x86_64-pc-windows-msvc-v$VERSION" desktop-check
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desktop-check-signed-windows
+          path: |
+            desktop-check/**/*.png
+            desktop-check/**/*.txt
+            desktop-check/**/*.log
+          if-no-files-found: warn
+
   files:
     name: Check the whole set
-    needs: [preflight, command, app, sign-mac, check-signed-mac]
+    needs: [
+      preflight,
+      command,
+      app,
+      sign-mac,
+      check-signed-mac,
+      sign-windows,
+      check-signed-windows,
+    ]
     # Signing may be skipped only where it is not switched on.
     if: >-
       ${{ !cancelled() && needs.command.result == 'success' && needs.app.result == 'success' &&
       (needs.check-signed-mac.result == 'success' ||
        (needs.sign-mac.result == 'skipped' &&
-        (github.event_name == 'pull_request' || vars.MAC_DOWNLOAD_SIGNING_ENABLED != 'true'))) }}
+        (github.event_name == 'pull_request' || vars.MAC_DOWNLOAD_SIGNING_ENABLED != 'true'))) &&
+      (needs.check-signed-windows.result == 'success' ||
+       (needs.sign-windows.result == 'skipped' &&
+        (github.event_name == 'pull_request' || vars.WINDOWS_DOWNLOAD_SIGNING_ENABLED != 'true'))) }}
     env:
       MAC_SIGNED: ${{ needs.sign-mac.result == 'success' }}
+      WINDOWS_SIGNED: ${{ needs.sign-windows.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -239,6 +482,16 @@ jobs:
           name: signed-mac
           path: dist
 
+      - name: Take out the unsigned Windows files
+        if: env.WINDOWS_SIGNED == 'true'
+        run: rm dist/openbudget-*-pc-windows-msvc-*
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.WINDOWS_SIGNED == 'true'
+        with:
+          name: signed-windows
+          path: dist
+
       - name: Compare with the files a release must have
         env:
           VERSION: ${{ needs.preflight.outputs.version }}
@@ -248,6 +501,7 @@ jobs:
           fi
           bash scripts/attach-downloads.sh check dist
           {
+            printf 'Signed: Mac files %s, Windows files %s.\n\n' "$MAC_SIGNED" "$WINDOWS_SIGNED"
             echo '| File | Bytes |'
             echo '| ---- | ----: |'
             find dist -type f -printf '| %f | %s |\n' | sort
