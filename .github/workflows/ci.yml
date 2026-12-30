@@ -136,6 +136,8 @@ jobs:
         run: node tools/brand/splash.cjs check
       - name: run release version synchronization tests
         run: bash tests/test_release_versioning.sh
+      - name: run iOS store contract and log masking tests
+        run: bash tests/test_ios_store.sh
       - name: run signing readiness contract tests
         run: bash tests/test_signing_readiness.sh
       - name: run Windows signing contract tests

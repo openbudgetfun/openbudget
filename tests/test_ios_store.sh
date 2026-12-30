@@ -241,9 +241,9 @@ reverify_line="$(printf '%s\n' "$signed_job" | grep -nF "Re-verify immutable ori
 	fail "signed job must re-verify source/versions and validate Xcode/install pinned tools/op before resolving signing secrets"
 
 tool_files="$(cd "$TOOLS" && find . -maxdepth 1 -type f -print | LC_ALL=C sort)"
-expected_tool_files="$(printf './install-tools.sh\n./monosecret.toml\n./release.sh\n./validate-xcode.sh')"
+expected_tool_files="$(printf './build-diagnostics.awk\n./install-tools.sh\n./monosecret.toml\n./release.sh\n./validate-xcode.sh')"
 [ "$tool_files" = "$expected_tool_files" ] ||
-	fail "tools/store/ios must contain only install-tools.sh, monosecret.toml, release.sh and validate-xcode.sh"
+	fail "tools/store/ios must contain only build-diagnostics.awk, install-tools.sh, monosecret.toml, release.sh and validate-xcode.sh"
 for bad in "Runner.xcodeproj" "Runner.xcworkspace" "lk publish app_store" \
 	"altool" "--upload-app" "--submit" "APP_STORE_CONNECT" "releaseType" "set -x"; do
 	file_lacks "$DOCS" "$bad" "docs scope guard"
@@ -1031,6 +1031,139 @@ need "$(cat "$TMP/install-op-members.out")" "1Password CLI release archive has u
 [ ! -s "$TMP/github-path-op-members" ] || fail "installer published path after 1Password CLI member mismatch"
 
 # ---------------------------------------------------------------------------
+# The public explanation of a failed signed build. Every value is made up.
+# ---------------------------------------------------------------------------
+DIAGNOSTICS="$TOOLS/build-diagnostics.awk"
+leak_team=ZQ7XK29PLM
+leak_hash=9f8e7d6c5b4a39281706f5e4d3c2b1a098765432
+leak_uuid=0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9
+leak_person="Marguerite Oyelaran-Blythe"
+leak_identity="Apple Distribution: $leak_person ($leak_team)"
+leak_profile="Wrenfield Release Profile"
+leak_email=marguerite.oyelaran@wrenfield.example
+leak_home=/Users/moyelaran
+leak_temp=/private/var/folders/q7/zk93hd/T/openbudget-ios.Ab12Cd34
+leak_keychain="$(printf '5dc7%.0s' {1..12})"
+leak_unknown=hunter2-correct-horse
+# Whole values and the parts that would still identify someone.
+leaks=("$leak_team" "$leak_hash" "$leak_uuid" "$leak_person" "$leak_profile" "$leak_email" "$leak_home"
+	"$leak_temp" "$leak_keychain" "$leak_unknown" Marguerite Oyelaran Blythe Wrenfield moyelaran
+	9f8e7d6c 98765432 0a1b2c3d 4e5f 6071 8293 a4b5c6d7e8f9 zk93hd Ab12Cd34 5dc75dc7 hunter2 horse)
+printf '%s\n' App.swift openbudget_kit_app serde >"$TMP/public-names.txt"
+
+# Known values are passed only when asked, so the allow-list is tested alone too.
+explain_log() {
+	local known=""
+	if [ "$1" = known ]; then
+		known="$(printf '%s\n' "$leak_team" "$leak_hash" "$leak_identity" "$leak_uuid" "$leak_profile" "$leak_keychain" "$leak_temp" "$leak_home")"
+	fi
+	LC_ALL=C DIAGNOSTIC_SECRETS="$known" DIAGNOSTIC_SIGNER="${known:+$leak_identity}" \
+		"${@:3}" -f "$DIAGNOSTICS" "$TMP/public-names.txt" "$2"
+}
+forbid_leaks() {
+	local value
+	for value in "${leaks[@]}"; do
+		if grep -Fiq -- "$value" "$1"; then
+			fail "$2 printed the made-up value [$value]"
+		fi
+	done
+}
+
+awks=(awk)
+for candidate in /usr/bin/awk mawk original-awk; do
+	if command -v "$candidate" >/dev/null 2>&1; then awks+=("$candidate"); fi
+done
+
+# A log in the order a failed archive prints it, with values in awkward places.
+# The curly quotes are Xcode's own.
+esc=$'\033'
+# shellcheck disable=SC1111
+cat >"$TMP/leaky.log" <<LOG
+   Compiling openbudget_kit_app v1.4.0 ($leak_home/work/openbudget)
+CodeSign $leak_temp/App.app (in target 'App' from project 'Host')
+    Signing Identity:     "$leak_identity"
+    /usr/bin/codesign --force --sign $leak_hash --keychain $leak_keychain
+$leak_home/openbudget/.leptoskit/ios/Host.xcodeproj: error: RevenueCat_RevenueCat does not support provisioning profiles, but provisioning profile $leak_profile has been manually specified. Set the provisioning profile value to "Automatic" in the build settings editor. (in target 'RevenueCat_RevenueCat' from project 'RevenueCat')
+error: No profile for team '$leak_team' matching '$leak_profile' found: Xcode couldn’t find any provisioning profiles matching '$leak_team/$leak_profile'.
+error: Provisioning profile “$leak_profile” doesn’t include signing certificate “$leak_identity”.
+error: Signing certificate $leak_identity is not valid for code signing.
+${esc}[1m${esc}[91merror${esc}[0m${esc}[1m: could not compile \`openbudget_kit_app\` (lib) due to 2 previous errors${esc}[0m
+error[E0432]: unresolved import \`$leak_unknown\`
+$leak_home/openbudget/ios/App.swift:12:34: error: cannot find '$leak_unknown' in scope
+$leak_home/$leak_person/$leak_unknown.swift:7:1: error: invalid redeclaration of '$leak_unknown'
+App.app: errSecInternalComponent $leak_hash
+2026-12-30 19:44:46.123 xcodebuild[4242:99] Error Domain=IDEFoundationErrorDomain Code=1 "exportArchive No Accounts for $leak_email" UserInfo={path=$leak_temp, team=$leak_team}
+warning: $leak_unknown
+** ARCHIVE FAILED **
+error: xcodebuild archive failed: exit status: 65
+LOG
+cat >"$TMP/leaky.expected" <<'LOG'
+  Host.xcodeproj: error: RevenueCat_RevenueCat does not support provisioning profiles, but provisioning profile [masked] has been manually specified. Set the provisioning profile value to "Automatic" in the build settings editor. (in target 'RevenueCat_RevenueCat' from project 'RevenueCat')
+  error: No profile for team '[masked]' matching '[masked]' found: Xcode couldn't find any provisioning profiles matching '[masked]'.
+  error: Provisioning profile "[masked]" doesn't include signing certificate [masked]
+  error: Signing certificate [masked]
+  error: could not compile `openbudget_kit_app` (lib) due to [masked] previous errors
+  error[E0432]: unresolved import `[masked]`
+  App.swift:12:34: error: cannot find '[masked]' in scope
+  [masked]:7:1: error: invalid redeclaration of '[masked]'
+  errSecInternalComponent
+  Error Domain=IDEFoundationErrorDomain Code=1 "[masked]"
+  ** ARCHIVE FAILED **
+  The archive step failed: xcodebuild archive failed: exit status: 65
+LOG
+for candidate in "${awks[@]}"; do
+	explain_log known "$TMP/leaky.log" "$candidate" >"$TMP/leaky.out" || fail "$candidate could not read the build log"
+	diff -u "$TMP/leaky.expected" "$TMP/leaky.out" >&2 || fail "$candidate explained the build differently"
+	forbid_leaks "$TMP/leaky.out" "$candidate"
+done
+
+# Every value in every position of every recognised form, without telling the
+# script what the values are. Only the fixed words may come out.
+for value in "$leak_team" "$leak_hash" "$leak_uuid" "$leak_identity" "$leak_email" "$leak_home/x y" \
+	"$leak_temp" "$leak_keychain" "$leak_unknown" "Marguerite" "$leak_team.com.openbudget.app" "O'Blythe" "98765432"; do
+	for form in "$value" "'$value'" "\"$value\"" "\`$value\`" "($value)" "'$value" "$value'" "\"$value" "[$value]" \
+		"=$value" ":$value" "$value," "team=$value;" "Code=$value" "status: $value" "code $value" "'App' $value 'App'" \
+		"\"App \"$value\" App\"" "App$value" "${value}App" "${esc}[31m$value${esc}[0m" "${value:0:4}${esc}[0m${value:4}" \
+		"::warning::$value" "##[error]$value" $'\t'"$value" $'\r'"$value" $'\001'"$value" "UserInfo={a=$value}"; do
+		printf '%s\n' "error: $form" "error: profile $form not found" "$form: error: profile not found" \
+			"$form:12:3: error: not found" "/a/$form: error: not found" "error[E0001]: $form" "error[$form]: import" \
+			"Error Domain=IDEFoundationErrorDomain Code=1 $form" "Error Domain=$form Code=1" "$form" "note: $form" \
+			"xcodebuild archive failed: exit status: $form" "** ARCHIVE FAILED ** $form" "errSecInternalComponent $form" \
+			"ld: error: $form" "  caused by: $form" "Command CodeSign failed with a nonzero exit code $form"
+	done
+done >"$TMP/fuzz.log"
+# Lift the cap for this one check, so a leak cannot hide past it.
+sed 's/LIMIT = 40/LIMIT = 100000/' "$DIAGNOSTICS" >"$TMP/uncapped.awk"
+grep -Fq 'LIMIT = 100000' "$TMP/uncapped.awk" || fail "the uncapped copy still has its cap"
+for candidate in "${awks[@]}"; do
+	DIAGNOSTICS="$TMP/uncapped.awk" explain_log unknown "$TMP/fuzz.log" "$candidate" >"$TMP/fuzz.out" ||
+		fail "$candidate could not read the awkward log"
+	[ "$(wc -l <"$TMP/fuzz.out")" -gt 50 ] || fail "$candidate recognised too little of the awkward log"
+	forbid_leaks "$TMP/fuzz.out" "$candidate on the awkward log"
+	if LC_ALL=C grep -n '[^ -~]' "$TMP/fuzz.out" || grep -En '^ *::|##\[' "$TMP/fuzz.out"; then
+		fail "$candidate printed a control character or a workflow command"
+	fi
+done
+
+# A signer or profile made only of listed words is still masked when it is known.
+printf '%s\n' "error: Team Found Valid does not support provisioning profiles" \
+	"error: profile Store Profile has expired" >"$TMP/common-words.log"
+LC_ALL=C DIAGNOSTIC_SIGNER="Apple Distribution: Team Found Valid (ABCDE12345)" DIAGNOSTIC_SECRETS="Store Profile" \
+	awk -f "$DIAGNOSTICS" "$TMP/public-names.txt" "$TMP/common-words.log" >"$TMP/common-words.out"
+printf '%s\n' "  error: [masked] does not support provisioning profiles" "  error: profile [masked] has expired" |
+	diff -u - "$TMP/common-words.out" >&2 || fail "known values made of listed words must be masked"
+
+# The report is short, does not repeat itself and says when it knows nothing.
+for number in $(seq 1 60); do printf 'error[E%04d]: %s\n' "$number" "$leak_unknown"; done >"$TMP/long.log"
+explain_log unknown "$TMP/long.log" awk >"$TMP/long.out"
+[ "$(grep -c '^  error' "$TMP/long.out")" = 40 ] || fail "the report must stop at 40 lines"
+file_has "$TMP/long.out" "and 20 more" "report cap"
+printf '%s\n' "$leak_identity" >"$TMP/unknown.log"
+explain_log unknown "$TMP/unknown.log" awk >"$TMP/unknown.out"
+[ "$(cat "$TMP/unknown.out")" = "  No line was in a form this script recognises." ] ||
+	fail "an unrecognised log must print nothing from it"
+
+# ---------------------------------------------------------------------------
 # release.sh mocks and tests.
 # ---------------------------------------------------------------------------
 cat >"$TMP/release-bin/base64" <<EOF
@@ -1099,6 +1232,7 @@ while [ "$#" -gt 0 ]; do
 done
 if [ "${MOCK_LK_FAIL:-0}" = 1 ]; then
 	printf 'RAW_LK_BUILD_SENTINEL\n' >&2
+	if [ -n "${MOCK_LK_OUTPUT:-}" ]; then cat "$MOCK_LK_OUTPUT"; fi
 	exit 7
 fi
 version="${MOCK_VERSION:?}"
@@ -1404,6 +1538,7 @@ EOF
 chmod +x "$TMP/release-bin/plutil"
 sed "s|/usr/bin/plutil|$TMP/mock-plutil|g" "$RELEASE" >"$TMP/release-under-test.sh"
 chmod +x "$TMP/release-under-test.sh"
+cp "$DIAGNOSTICS" "$TMP/build-diagnostics.awk"
 cat >"$TMP/release-bin/security" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -1934,6 +2069,12 @@ need "$(cat "$TMP/missing-env.out")" "IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" "mi
 [ ! -s "$TMP/lk.log" ] || fail "missing signing field must fail before lk"
 
 # Security import failure and lk failure both clean up and suppress raw output.
+cat >"$TMP/signed-failure.log" <<LOG
+error: OpenBudget does not support provisioning profiles, but provisioning profile $PROFILE_UUID has been manually specified.
+error: Provisioning profile "$PROFILE_UUID" doesn't include signing certificate "Apple Distribution: OpenBudget ($TEAM_ID)".
+$TMP/home/a.keychain-db: error: 1111111111111111111111111111111111111111 0123456789abcdef0123456789abcdef0123456789abcdef
+error: xcodebuild archive failed: exit status: 65
+LOG
 for failure in import lk; do
 	repo="$TMP/release-fail-$failure"
 	sha="$(make_release_repo "$repo")"
@@ -1950,12 +2091,17 @@ for failure in import lk; do
 	else
 		if IOS_TEAM_ID="$TEAM_ID" IOS_DISTRIBUTION_CERTIFICATE_P12="$P12_B64" \
 			IOS_DISTRIBUTION_CERTIFICATE_PASSWORD="$P12_PASSWORD" IOS_PROVISIONING_PROFILE="$PROFILE_B64" \
-			MOCK_LK_FAIL=1 \
+			MOCK_LK_FAIL=1 MOCK_LK_OUTPUT="$TMP/signed-failure.log" \
 			run_release "$repo" "$TMP/fail-$failure.out" signed-build --sha "$sha" --version 0.1.0 --app-name openbudget_kit --bundle-id com.openbudget.app --build-number 1; then
 			fail "signed build succeeded despite lk failure"
 		fi
 		need "$(cat "$TMP/fail-$failure.out")" "raw build output suppressed" "lk failure message"
 		forbid "$(cat "$TMP/fail-$failure.out")" "RAW_LK_BUILD_SENTINEL" "lk raw output"
+		file_has "$TMP/fail-$failure.out" "error: [masked] does not support provisioning profiles, but provisioning profile [masked] has been manually specified." "lk failure reason"
+		file_has "$TMP/fail-$failure.out" "The archive step failed: xcodebuild archive failed: exit status: 65" "lk failure step"
+		for value in "$TEAM_ID" "$PROFILE_UUID" 1111111111 "Apple Distribution" 0123456789abcdef "$TMP"; do
+			forbid "$(cat "$TMP/fail-$failure.out")" "$value" "lk failure report"
+		done
 	fi
 	file_has "$TMP/security.log" "delete-keychain" "cleanup delete-keychain on $failure failure"
 	if [ "$failure" = lk ]; then
