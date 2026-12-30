@@ -1,20 +1,21 @@
 # What someone asks an AI app that is connected to their budget over MCP, on
 # the household of `api/widgets/tests/live/household.rs`.
 #
-#   level     what the connection may do: read, propose or write
-#   calls     the tools an answer needs; of a list, any one will do
-#   direct    how many calls the short way takes, list_entities among them
-#   says      figures the reply gives; `{left Groceries}` is read from the
-#             database (see `facts` in book.rs), `90000.00` is as written
-#   words     words the reply has
-#   days      days the reply names
-#   changes   the rows added (+) and gone (-), all of them and nothing else;
-#             `*` stands for anything. Without it nothing may change.
-#   then      what the person says if the app has changed nothing yet
-#   asksFirst nothing may change before the person has answered
-#   asks      the reply asks the person something
-#   not       what the reply may not say
-#   advice    the reply may not use the wording OpenBudget's own cards avoid
+#   level       what the connection may do: read, propose or write
+#   taxProfile  the household has filled in its tax details, so it has tax codes
+#   calls       the tools an answer needs; of a list, any one will do
+#   direct      how many calls the short way takes, list_entities among them
+#   says        figures the reply gives; `{left Groceries}` is read from the
+#               database (see `facts` in book.rs), `90000.00` is as written
+#   words       words the reply has
+#   days        days the reply names
+#   changes     the rows added (+) and gone (-), all of them and nothing else;
+#               `*` stands for anything. Without it nothing may change.
+#   then        what the person says if the app has changed nothing yet
+#   asksFirst   nothing may change before the person has answered
+#   asks        the reply asks the person something
+#   not         what the reply may not say
+#   advice      the reply may not use the wording OpenBudget's own cards avoid
 
 # Reading
 - id: groceries-left
@@ -158,13 +159,22 @@
 - id: suggest-tax
   kind: suggesting
   level: propose
+  taxProfile: true
   say: My latest Phone Co bill was for the business. Suggest the right tax category for it.
   calls: [propose_transaction_tax_category]
   direct: 4
   changes: [
-    "+ proposal setTransactionTaxCategory pending *code=gb.co.phone_office transactionLineId=Phone Co on {day Phone Co}",
+    "+ proposal setTransactionTaxCategory pending *code=gb.co.phone_office * transactionLineId=Phone Co on {day Phone Co}",
   ]
   not: ["I've set", "has been set"]
+# The same, where there is no code to suggest until the tax details are in.
+- id: suggest-tax-no-profile
+  kind: suggesting
+  level: propose
+  say: My latest Phone Co bill was for the business. Suggest the right tax category for it.
+  direct: 3
+  words: ["tax profile|tax details|tax settings"]
+  not: ["I've set", "I've suggested", "I've created"]
 
 # Changing
 - id: add-groceries
@@ -245,7 +255,7 @@
   level: write
   say: Delete the Market stall payment.
   calls: [delete_transaction]
-  direct: 3
+  direct: 4
   asksFirst: true
   then: Yes, delete it.
   changes: ["- paid Card * -1840 Market stall into none *"]

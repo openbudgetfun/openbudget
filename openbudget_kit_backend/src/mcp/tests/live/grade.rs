@@ -46,6 +46,8 @@ pub(super) struct Task {
 	pub kind: Kind,
 	#[serde(default = "read")]
 	pub level: String,
+	#[serde(default)]
+	pub tax_profile: bool,
 	pub say: String,
 	#[serde(default)]
 	pub calls: Vec<Call>,
