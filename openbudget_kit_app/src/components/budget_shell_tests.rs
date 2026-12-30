@@ -1,3 +1,4 @@
+use leptoskit::native::Frame;
 use leptoskit::native::tailwind::StyleContext;
 use leptoskit::yoga::Size;
 use leptoskit_skribble::ink::color;
@@ -91,7 +92,12 @@ fn mount(width: f32) -> (WidgetTester, Navigation) {
 }
 
 fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
-	let (session, navigation, entity, accounts) = fixture();
+	mount_named("Test studio", route, width)
+}
+
+fn mount_named(name: &str, route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
+	let (session, navigation, mut entity, accounts) = fixture();
+	entity.name = name.to_owned();
 	navigation.replace(route);
 	let nav = navigation.clone();
 	let owner = leptoskit::reactive::Owner::new();
@@ -592,4 +598,149 @@ fn every_page_under_settings_keeps_settings_marked() {
 			"{route:?}"
 		);
 	}
+}
+
+/// A control in one of the phone's bars: its spoken name, where it is, and
+/// each of its words that shows, whole and as much as is not clipped.
+struct Control {
+	name: String,
+	frame: Frame,
+	words: Vec<(String, Frame, Frame)>,
+}
+
+/// The controls in the bar `id`, as they are on screen.
+fn controls(tester: &WidgetTester, id: &str) -> Vec<Control> {
+	let surface = tester.surface();
+	let everything = Frame {
+		x: f32::MIN / 4.0,
+		y: f32::MIN / 4.0,
+		width: f32::MAX / 2.0,
+		height: f32::MAX / 2.0,
+	};
+	let mut found: Vec<Control> = Vec::new();
+	let mut pending = vec![(surface.root().unwrap(), 0.0, 0.0, everything, false, None)];
+	while let Some((node, x, y, clip, inside, mut control)) = pending.pop() {
+		let props = surface.props(node);
+		let mut frame = surface.frame(node).unwrap();
+		frame.x += x;
+		frame.y += y;
+		let inside = inside || props.test_id() == Some(id);
+		if inside && surface.kind(node) == NativeKind::Pressable {
+			control = Some(found.len());
+			found.push(Control {
+				name: props.accessibility_label.clone().unwrap_or_default(),
+				frame,
+				words: Vec::new(),
+			});
+		}
+		let seen = overlap(frame, clip);
+		if let (Some(control), Some(text)) = (control, props.text.as_deref())
+			&& !text.trim().is_empty()
+			&& seen.width > 0.5
+			&& seen.height > 0.5
+		{
+			found[control].words.push((text.to_owned(), frame, seen));
+		}
+		let clip = if props.clip == Some(true) { seen } else { clip };
+		pending.extend(
+			surface
+				.children(node)
+				.iter()
+				.rev()
+				.map(|&child| (child, frame.x, frame.y, clip, inside, control)),
+		);
+	}
+	found
+}
+
+/// What two frames share, with no width or height where they are apart.
+fn overlap(a: Frame, b: Frame) -> Frame {
+	let (x, y) = (a.x.max(b.x), a.y.max(b.y));
+	Frame {
+		x,
+		y,
+		width: ((a.x + a.width).min(b.x + b.width) - x).max(0.0),
+		height: ((a.y + a.height).min(b.y + b.height) - y).max(0.0),
+	}
+}
+
+/// The phone's two bars at every text size a person is likely to choose, on
+/// the narrowest phones and with a long name: every control stays on screen,
+/// large enough to press and named, no words run into others, and only the
+/// budget's name is ever cut, at its end. The tabs keep all their labels or
+/// only the current one's.
+#[test]
+fn the_phone_bars_hold_larger_text() {
+	const BUDGET: &str = "The Okonkwo-Bassett household budget";
+	let tabs = ["Plan", "Accounts", "Jot", "Reflect", "More"];
+	for hidden in [false, true] {
+		crate::services::display::hide_amounts_for_test(hidden);
+		let toggle = if hidden { En.prefs_show() } else { En.prefs_hide() };
+		for current in [Section::Plan, Section::Accounts, Section::Reflect, Section::More] {
+			let here = current.item("studio").1;
+			for width in [320.0, 390.0] {
+				for scale in [1.0, 1.3, 1.6, 2.0_f32] {
+					let (mut tester, _) = mount_named(BUDGET, current.item("studio").0, width);
+					tester.set_text_scale(scale);
+					let case = format!("{here}, {width} wide, text at {scale}");
+
+					let header = controls(&tester, "budget-header");
+					let bar = controls(&tester, "budget-tabs");
+					let names = |bar: &[Control]| bar.iter().map(|control| control.name.clone()).collect::<Vec<_>>();
+					assert_eq!(
+						names(&header),
+						[format!("Switch budget: {BUDGET}").as_str(), toggle, "Budget options"],
+						"{case}"
+					);
+					assert_eq!(names(&bar), tabs, "{case}");
+
+					for bar in [&header, &bar] {
+						let mut before: Vec<&(String, Frame, Frame)> = Vec::new();
+						for control in bar {
+							let Frame { x, width: across, height, .. } = control.frame;
+							let name = &control.name;
+							assert!(x >= -0.5 && x + across <= width + 0.5, "{case}: {name} leaves the screen");
+							assert!(across >= 43.5 && height >= 43.5, "{case}: {name} is {across} by {height}");
+							for words in &control.words {
+								let (text, whole, seen) = words;
+								if text == BUDGET {
+									assert!(seen.width >= 40.0, "{case}: no room for the name: {seen:?}");
+									assert!(seen.height >= 19.5 * scale, "{case}: half a line: {seen:?}");
+								} else {
+									assert!(
+										seen.width >= whole.width - 0.5 && seen.height >= whole.height - 0.5,
+										"{case}: {text} is cut: {seen:?} of {whole:?}"
+									);
+								}
+								assert!(
+									seen.x >= -0.5 && seen.x + seen.width <= width + 0.5,
+									"{case}: {text} leaves the screen"
+								);
+								for (other, _, taken) in &before {
+									let shared = overlap(*seen, *taken);
+									assert!(
+										shared.width < 0.5 || shared.height < 0.5,
+										"{case}: {text} runs into {other}"
+									);
+								}
+								before.push(words);
+							}
+						}
+					}
+
+					let labelled: Vec<_> = bar
+						.iter()
+						.filter(|tab| !tab.words.is_empty())
+						.map(|tab| tab.name.as_str())
+						.collect();
+					assert!(labelled == tabs || labelled == [here], "{case}: {labelled:?}");
+					if scale == 1.0 {
+						assert_eq!(labelled, tabs, "{case}");
+						assert_eq!(header[0].frame.y, header[1].frame.y, "{case}: one line");
+					}
+				}
+			}
+		}
+	}
+	crate::services::display::hide_amounts_for_test(false);
 }
