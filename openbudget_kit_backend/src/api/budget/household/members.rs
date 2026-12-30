@@ -34,6 +34,9 @@ use crate::api::budget::entity_json;
 use crate::api::codec::ApiError;
 use crate::api::state::BackendState;
 use crate::mail::Mail;
+use crate::notifications;
+use crate::notifications::Event;
+use crate::notifications::For;
 
 /// How long an invitation link works.
 const INVITE_LIFETIME_DAYS: i64 = 7;
@@ -200,6 +203,39 @@ async fn labels_of(
 	Ok(labels)
 }
 
+/// Everyone who may do what `level` allows on `entity`, its owner first.
+pub(crate) async fn people_with(
+	conn: &impl openbudget_db::Read,
+	entity: &Entity,
+	level: RoleLevel,
+) -> Result<Vec<Id<AuthAccount>>, ApiError> {
+	let members = EntityMember::query()
+		.filter(|m| m.entity_id.eq(entity.id))
+		.order_by(|m| m.created_at.asc())
+		.all(conn)
+		.await?;
+	let mut people = vec![entity.owner_id];
+	people.extend(
+		members
+			.into_iter()
+			.filter(|m| m.user_id != entity.owner_id && level.granted_to_member(&m.role))
+			.map(|m| m.user_id),
+	);
+	Ok(people)
+}
+
+/// The account that has proved `email` is theirs, if there is one.
+async fn account_of(state: &BackendState, email: &str) -> Result<Option<Id<AuthAccount>>, ApiError> {
+	let Ok(email) = leptoskit_db::Email::parse(email) else {
+		return Ok(None);
+	};
+	Ok(leptoskit_auth::EmailAddress::query()
+		.filter(|e| e.address.eq(email) & e.verified_at.is_not_null())
+		.first(&state.db.system("openbudget-members"))
+		.await?
+		.map(|row| row.account_id))
+}
+
 fn manager(user_id: Id<AuthAccount>) -> locks::Actor {
 	locks::Actor::User(user_id, RoleLevel::ManageMembers)
 }
@@ -262,8 +298,14 @@ pub(super) async fn invite(
 	let email = normalize_email(args.opt_str("email")?)?;
 	let (_, caller_role) = access::require(state, user_id, entity_id, RoleLevel::ManageMembers).await?;
 	require_can_manage(&caller_role, &role)?;
+	// Told only to them: the caller's answer is the same either way, so an
+	// invitation does not say whether an address has an account.
+	let invited = match &email {
+		Some(email) => account_of(state, email).await?,
+		None => None,
+	};
 	let token = new_token();
-	let (entity, row) = state
+	let (entity, row, told) = state
 		.db
 		.transaction(async |tx| {
 			// The role may have changed since the first check.
@@ -305,9 +347,17 @@ pub(super) async fn invite(
 			}
 			.insert(tx)
 			.await?;
-			Ok::<_, ApiError>((entity, row))
+			let mut told = vec![];
+			if let Some(person) = invited
+				&& access::role_of(tx, &entity, person).await?.is_none()
+			{
+				let event = Event::Invited { invite: row.id };
+				told = notifications::record(tx, entity_id, event, vec![person], now).await?;
+			}
+			Ok::<_, ApiError>((entity, row, told))
 		})
 		.await?;
+	notifications::deliver(state, &told).await;
 	let link = join_link(&state.public_origin, &token);
 	let email_sent = match (&email, state.auth_mailer.as_ref(), link) {
 		(Some(to), Some(mailer), Some(link)) => {
@@ -438,7 +488,7 @@ pub(super) async fn accept_invite(
 ) -> Result<EntityWire, ApiError> {
 	let token = args.str("token")?.to_owned();
 	let emails = emails_of(state, user_id).await?;
-	let entity = state
+	let (entity, told) = state
 		.db
 		.transaction(async |tx| {
 			// Entity first, then the invite, as entity deletion (whose cascade
@@ -456,7 +506,7 @@ pub(super) async fn accept_invite(
 			// Someone who already belongs keeps their role, and the invite
 			// stays open for the person it was meant for.
 			if access::role_of(tx, &entity, user_id).await?.is_some() {
-				return Ok(entity);
+				return Ok((entity, vec![]));
 			}
 			// The cap is checked again here, under the book's lock: two
 			// invitations issued while one seat was left cannot both join.
@@ -474,7 +524,7 @@ pub(super) async fn accept_invite(
 					"This invitation is for another email address.",
 				));
 			}
-			NewEntityMember {
+			let member = NewEntityMember {
 				entity_id: entity.id,
 				user_id,
 				role: invite.role.clone(),
@@ -482,16 +532,20 @@ pub(super) async fn accept_invite(
 			}
 			.insert(tx)
 			.await?;
+			let now = leptoskit_db::now();
 			EntityInvite::update()
 				.filter(|i| i.id.eq(invite.id))
-				.set(|i| i.accepted_at, Some(leptoskit_db::now()))
+				.set(|i| i.accepted_at, Some(now))
 				.set(|i| i.accepted_by_id, Some(user_id))
 				.run(tx)
 				.await?;
-			Ok::<_, ApiError>(entity)
+			let event = Event::Joined { member: member.id };
+			let told = notifications::record_for(tx, &entity, event, For::One(entity.owner_id), now).await?;
+			Ok::<_, ApiError>((entity, told))
 		})
 		.await?;
 	state.invalidate_entity(entity.id);
+	notifications::deliver(state, &told).await;
 	Ok(entity_json(&entity))
 }
 

@@ -1511,6 +1511,20 @@ pub(crate) const ACCOUNT_SECTIONS: &[Section] = &[
 			("updated_at", W),
 		],
 	},
+	Section {
+		key: "notificationChoices",
+		table: "notification_choice",
+		scope: Scope::Person,
+		columns: &[("kind", T), ("is_on", B), ("created_at", W), ("updated_at", W)],
+	},
+	// What they were told, by topic: it holds no words. The key only repeats
+	// the ids and the day.
+	Section {
+		key: "notifications",
+		table: "notification",
+		scope: Scope::Person,
+		columns: &[("entity_id", I), ("topic", T), ("subject_id", I), ("created_at", W)],
+	},
 	// Which model the person's own guide provider uses: never its key.
 	Section {
 		key: "guideProvider",
@@ -1693,6 +1707,7 @@ pub(crate) const NOT_EXPORTED: &[(&str, &str)] = &[
 	("data_import", "the record of an import; the rows it imported are exported"),
 	("data_import_blob", "copies of files the person imported"),
 	("data_import_link", "how imported rows map to their source; the rows are exported"),
+	("over_budget_look", "which envelopes were over when the server last looked; the plan is exported"),
 	("wallet_network_state", "read positions on public chains"),
 	("wallet_preview_rate_window", "a rate limit counter"),
 	("stripe_checkout", "payment provider session ids, kept to match a payment to the account"),

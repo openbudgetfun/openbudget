@@ -996,6 +996,41 @@ async fn expired_privacy_and_reader_holds_are_charged_once_at_their_whole_amount
 	);
 }
 
+#[tokio::test]
+async fn a_deadline_is_emailed_once_and_told_once_whichever_comes_first() {
+	let out = Arc::new(Recorder::default());
+	let s = state(
+		openbudget_db::open_in_memory().await.unwrap(),
+		Some(out.clone()),
+	);
+	let owner = person(&s.db, Some("ada@example.com")).await;
+	let e = budget(&s.db, owner, "Home", "Europe/London").await;
+	let n = notice(&s, owner, &e, "Synthetic council", "PCN-1").await;
+	s.db.execute(Statement {
+		sql: "UPDATE notice SET created_at = ?1 WHERE id = ?2".into(),
+		args: vec![
+			openbudget_db::Value::Timestamp(day("2026-12-01")),
+			openbudget_db::Value::Uuid(n.id.uuid()),
+		],
+	})
+	.await
+	.unwrap();
+	let tell = async |now| {
+		Box::pin(crate::notifications::sweep::run(&s, now))
+			.await
+			.unwrap()
+	};
+	let now = at("2026-12-11T09:00:00Z");
+
+	assert_eq!(tell(now).await.done, 1);
+	assert!(out.mails().is_empty(), "nothing here is emailed");
+	assert_eq!(reload(&s, &n).await.unwrap().last_reminded_on, None);
+	assert_eq!(notice_reminders(&s, now).await.unwrap().done, 1);
+	assert_eq!(tell(now).await.done, 0);
+	assert_eq!(notice_reminders(&s, now).await.unwrap().done, 0);
+	assert_eq!(out.mails().len(), 1);
+}
+
 // ---- Invitations ----
 
 #[tokio::test]

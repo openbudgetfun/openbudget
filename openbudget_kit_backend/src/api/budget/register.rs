@@ -6,6 +6,7 @@ mod fx;
 mod parties;
 mod query;
 mod sorting;
+pub(crate) use sorting::arrived_unsorted;
 mod statements;
 #[cfg(test)]
 mod tests;

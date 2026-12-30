@@ -8,6 +8,7 @@
 //! - Paid plans and entitlements across billing rails (`billing`)
 //! - Linked bank accounts (`plaid`), and a person's own Monzo (`monzo`)
 //! - Banks reached through a pasted setup token (`simplefin`)
+//! - What people are told outside the app, and what they want to be (`notifications`)
 //! - Read-only blockchain wallets (`wallets`)
 
 #![forbid(unsafe_code)]
@@ -19,6 +20,7 @@ pub mod billing;
 mod mail;
 pub mod mcp;
 mod monzo;
+pub mod notifications;
 pub mod plaid;
 mod provider_body;
 mod private_ai;

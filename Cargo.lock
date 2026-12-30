@@ -5142,6 +5142,7 @@ dependencies = [
  "openbudget-reader-types",
  "openbudget-scan",
  "openbudget-widgets",
+ "openbudget_messages",
  "regex",
  "reqwest",
  "ring",

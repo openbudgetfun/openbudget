@@ -447,15 +447,24 @@ pub(super) async fn handle(s: &BackendState, e: &Entity, m: &str, v: &Value) -> 
 	}))
 }
 
-/// What `n`'s reminder says on `today`, or `None` on a day without one.
-pub(super) fn compose(n: &Notice, today: NaiveDate) -> Option<NoticeReminder> {
+/// The deadline of `n` people are told about on `today`, and how many days
+/// off it is: 7, 3 and 1 days before, and on the day.
+fn upcoming(n: &Notice, today: NaiveDate) -> Option<(Action, NaiveDate, i64)> {
 	let dates: Vec<Deadline> = decode(&n.deadlines.0).ok()?;
-	let stages: Vec<Stage> = decode(&n.stages.0).ok()?;
-	let (action, date, days) = dates.iter().find_map(|d| {
+	dates.iter().find_map(|d| {
 		let date = civil(&d.due_on).ok()?.date_naive();
 		let days = (date - today).num_days();
 		matches!(days, 0 | 1 | 3 | 7).then_some((d.action, date, days))
-	})?;
+	})
+}
+/// Whether `n` still stands and has a deadline to tell of on `today`.
+pub(crate) fn deadline_today(n: &Notice, today: NaiveDate) -> bool {
+	active(n) && upcoming(n, today).is_some()
+}
+/// What `n`'s reminder says on `today`, or `None` on a day without one.
+pub(super) fn compose(n: &Notice, today: NaiveDate) -> Option<NoticeReminder> {
+	let stages: Vec<Stage> = decode(&n.stages.0).ok()?;
+	let (action, date, days) = upcoming(n, today)?;
 	let label = match action {
 		Action::PayReduced => "Pay the reduced amount",
 		Action::Challenge => "Challenge or appeal",

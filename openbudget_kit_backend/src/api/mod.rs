@@ -57,6 +57,7 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"appleIdp",
 	"jwtRefresh",
 	"auth",
+	"notification",
 	"spendingCut",
 	"entity",
 	"member",
@@ -237,6 +238,10 @@ pub(crate) async fn dispatch_rpc(
 		("emailIdp", "hasAccount") => boxed(|| sessions::has_account(&state, "email", &headers)).await,
 		("googleIdp", "hasAccount") => boxed(|| sessions::has_account(&state, "google", &headers)).await,
 		("appleIdp", "hasAccount") => boxed(|| sessions::has_account(&state, "apple", &headers)).await,
+
+		("notification", _) => {
+			boxed(|| crate::notifications::choices::dispatch(&state, &method, &headers, &body)).await
+		}
 
 		// Monthly Spending Cuts ("Saved from spending")
 		("spendingCut", "review") => {

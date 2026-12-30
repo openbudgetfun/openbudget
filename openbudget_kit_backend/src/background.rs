@@ -161,6 +161,16 @@ pub fn spawn(state: &BackendState) {
 			|s, now| async move { prune_usage_holds(&s, now).await },
 		),
 	);
+	// What is worth telling people. It needs no mail: nothing here is emailed.
+	start(
+		state,
+		Job::new(
+			"notifications",
+			HOUR,
+			Duration::from_secs(30 * 60),
+			|s, now| async move { crate::notifications::sweep::run(&s, now).await },
+		),
+	);
 	// The earlier server's hourly post of due recurring transactions.
 	crate::api::budget::spawn_household_background(state);
 	// The earlier server's nightly balance check, at 03:00 UTC. The job

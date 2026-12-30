@@ -42,6 +42,18 @@ currency codes, and UTC `Timestamp` columns.
   `baseline_window_days`, `baseline_set_at`, `note`) powering OpenBudget's
   "Saved from spending" progress and tandem MCP + email reviews.
 
+### Notifications (`crates/openbudget-db/src/notifications.rs`)
+
+- `notification` (what each person was told: a topic, the budget, the id of the
+  bill, notice, envelope, connection, invitation or member it is about, and a
+  key made of ids and dates, unique for each person so nothing is told twice).
+  It holds no words, amounts or names. Rows go with their budget, and after 90
+  days
+- `notification_choice` (a person's switch for one kind of notification, once
+  they have set it. They are per person, not per budget)
+- `over_budget_look` (which of a budget's envelopes were over when the server
+  last looked, so going over can be told from being over)
+
 ### Planning, Fines & Tax (`crates/openbudget-db/src/planning.rs`)
 
 - `life_goal`, `life_preference` ("Do you enjoy this?" signals for spending cuts),

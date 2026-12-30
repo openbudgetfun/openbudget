@@ -4806,5 +4806,14 @@
   "@postRowWaiting": {"placeholders": {"count": {"type": "int"}}},
   "postToSort": "{count, plural, =1{1 letter to sort} other{{count} letters to sort}}",
   "@postToSort": {"placeholders": {"count": {"type": "int"}}},
-  "postFromFilter": "Sort these payee by payee"
+  "postFromFilter": "Sort these payee by payee",
+  "notificationBillDue": "A bill is due soon",
+  "notificationFineDeadline": "A fine or fee has a deadline coming up",
+  "notificationOverBudget": "A category has gone over budget",
+  "notificationToSort": "New transactions are ready to sort",
+  "notificationBankStopped": "A bank connection stopped working",
+  "notificationInvited": "You have an invitation to a budget",
+  "notificationJoined": "Someone joined your budget",
+  "notificationWeeklyReview": "Time for your weekly review",
+  "notificationOther": "Something new in OpenBudget"
 }
