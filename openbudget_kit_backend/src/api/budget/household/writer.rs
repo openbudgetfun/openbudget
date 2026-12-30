@@ -201,6 +201,7 @@ pub(super) async fn insert(
 			sales_tax_minor: None,
 			memo: None,
 			sort_order: i32::try_from(index).unwrap_or(i32::MAX),
+			filing: None,
 		}
 		.insert(conn)
 		.await?;

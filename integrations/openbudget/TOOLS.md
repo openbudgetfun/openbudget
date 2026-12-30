@@ -45,6 +45,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `list_purchase_decisions` | List private purchase decisions | Read only | read |
 | `list_recurring` | List scheduled transactions | Read only | read |
 | `list_tax_categories` | List tax categories | Read only | read |
+| `list_unsorted` | List payments to sort | Read only | read |
 | `list_widgets` | List your widgets | Read only | read |
 | `plan_car_purchase` | plan_car_purchase | Read only | read |
 | `plan_goal` | plan_goal | Read only | read |
@@ -58,6 +59,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `create_widget` | Create a widget | Suggest changes | write |
 | `dismiss_proposal` | Dismiss a suggested change | Suggest changes | write |
 | `propose_envelope_tax_category` | Suggest an envelope's tax category | Suggest changes | write |
+| `propose_file_payments` | Suggest an envelope for payments | Suggest changes | write |
 | `propose_move_money` | Suggest moving money | Suggest changes | write |
 | `propose_remember_preference` | propose_remember_preference | Suggest changes | write |
 | `propose_set_goal` | propose_set_goal | Suggest changes | write |
@@ -79,6 +81,7 @@ Every tool carries MCP annotations (`readOnlyHint`, `destructiveHint`,
 | `delete_envelope_goal` | Remove an envelope goal | Full control | sensitiveWrite |
 | `delete_recurring` | Stop a scheduled transaction | Full control | sensitiveWrite |
 | `delete_transaction` | Delete a transaction | Full control | sensitiveWrite |
+| `file_payments` | File payments | Full control | sensitiveWrite |
 | `move_money` | Move money between envelopes | Full control | write |
 | `reopen_account` | Reopen an account | Full control | write |
 | `set_account_valuation` | Record a valuation | Full control | sensitiveWrite |

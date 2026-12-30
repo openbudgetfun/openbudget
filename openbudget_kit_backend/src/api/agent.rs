@@ -237,7 +237,8 @@ pub async fn apply_proposal_record(
 	user_id: Id<AuthAccount>,
 	proposal: AgentProposal,
 ) -> Result<AgentProposal, ApiError> {
-	super::guide::proposals::apply(state, user_id, proposal.id).await
+	use super::guide::proposals;
+	proposals::apply(state, user_id, proposal.id, proposals::AppliedBy::Person).await
 }
 
 /// Dispatches `agent/*`, `agentToken/*`, `agentOAuth/*`, `agentView/*`, `privateAi/*`.

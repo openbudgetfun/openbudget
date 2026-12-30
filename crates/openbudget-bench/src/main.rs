@@ -760,6 +760,7 @@ async fn run_benchmarks(
 				sales_tax_minor: None,
 				memo: None,
 				sort_order: 0,
+				filing: None,
 			}
 			.into_row()
 		})
@@ -988,6 +989,7 @@ async fn run_benchmarks(
 				sales_tax_minor: None,
 				memo: None,
 				sort_order: 0,
+				filing: None,
 			}
 			.into_row()
 		})

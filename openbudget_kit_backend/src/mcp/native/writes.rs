@@ -39,6 +39,7 @@ use super::say_account_currency;
 use super::say_base_currency;
 use crate::api::budget::Removal;
 use crate::api::budget::household_call;
+use crate::api::budget::file_by_app;
 use crate::api::budget::household_remove;
 use crate::api::budget::register_call;
 use crate::api::budget::remove_transaction;
@@ -51,11 +52,12 @@ use crate::api::state::parse_id;
 use crate::api::state::transaction_line_with_header;
 
 /// The tools this module answers, all at the write level.
-pub(super) const TOOLS: [&str; 22] = [
+pub(super) const TOOLS: [&str; 23] = [
 	"create_transaction",
 	"update_transaction",
 	"set_transaction_status",
 	"delete_transaction",
+	"file_payments",
 	"create_transfer",
 	"create_account",
 	"update_account",
@@ -343,6 +345,16 @@ pub(super) async fn run(state: &BackendState, user: Id<AuthAccount>, name: &str,
 			let ask = Confirmation::read(state, user, name, args);
 			let removal = remove_transaction(state, user, &json!({ "transactionId": id }), ask.expected()).await?;
 			Ok(removed(&ask, &removal, "Deleted transaction."))
+		}
+
+		"file_payments" => {
+			let input = pick(
+				args,
+				&["entityId", "payeeId", "description", "envelopeId", "transactionIds", "asOf", "remember"],
+			);
+			let filed = Box::pin(file_by_app(state, user, &Value::Object(input))).await?;
+			let summary = format!("Filed {} payment(s).", filed["filedCount"]);
+			Ok(with_summary(filed, summary))
 		}
 
 		"create_transfer" => {

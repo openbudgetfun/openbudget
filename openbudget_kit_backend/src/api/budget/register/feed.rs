@@ -9,6 +9,8 @@
 //! account's balance or the plan.
 
 use super::fx::Price;
+use super::sorting::Whom;
+use super::sorting::files;
 use super::writer::new_header;
 use super::writer::posting;
 use super::writer::simple_line;
@@ -18,7 +20,7 @@ use openbudget_db::BankFeed;
 use openbudget_db::LedgerPeriodLock;
 
 /// Keeps every `IN (...)` list well under SQLite's bound-variable limit.
-const CHUNK: usize = 400;
+pub(super) const CHUNK: usize = 400;
 
 /// A bank transaction ready to be a register row.
 pub(in crate::api) struct BankRow {
@@ -195,8 +197,8 @@ impl Register {
 
 	/// Adds the bank's transactions to `account`, and answers each one's id,
 	/// or none for one whose day has no exchange rate yet. The payee comes
-	/// from the merchant, and the payee's rule names the category, as for
-	/// any other import.
+	/// from the merchant. The payee's rule or, when it is safe, where the
+	/// person always put that payee names the envelope, and the line says so.
 	pub(in crate::api) async fn add_bank_rows(
 		&mut self,
 		account: &Account,
@@ -205,8 +207,7 @@ impl Register {
 		posting(account)?;
 		let book = self.book(account.entity_id)?.clone();
 		let mut payees = HashMap::new();
-		let mut envelopes = HashMap::new();
-		let (mut out, mut headers, mut lines) = (Vec::new(), Vec::new(), Vec::new());
+		let (mut out, mut headers) = (Vec::new(), Vec::new());
 		for row in rows {
 			let price =
 				match Price::resolve(&self.tx, account, &book, row.amount_minor, row.date, None)
@@ -249,22 +250,7 @@ impl Register {
 					}
 				});
 			}
-			let mut envelope = None;
-			if account.on_budget
-				&& row.amount_minor < 0
-				&& let Some(payee) = header.payee_id
-			{
-				envelope = match envelopes.get(&payee) {
-					Some(envelope) => *envelope,
-					None => {
-						let envelope = self.matching(book.id, payee).await?;
-						envelopes.insert(payee, envelope);
-						envelope
-					}
-				};
-			}
 			let header = header.into_row();
-			lines.push(simple_line(&header, envelope).into_row());
 			self.delta(account.id, counted(&header));
 			let change = Change::row(&header);
 			if !self.changes.contains(&change) {
@@ -274,6 +260,26 @@ impl Register {
 			headers.push(header);
 		}
 		if !headers.is_empty() {
+			let spent = |t: &Transaction| {
+				t.payee_id.filter(|_| {
+					account.on_budget && t.amount_minor < 0 && t.kind != "openingBalance"
+				})
+			};
+			let mut paid = headers.iter().filter_map(spent).collect::<Vec<_>>();
+			paid.sort_unstable();
+			paid.dedup();
+			let past = self.past(book.id, Some(&paid)).await?;
+			let lines = headers
+				.iter()
+				.map(|t| {
+					let place = spent(t)
+						.and_then(|payee| past.get(&Whom::Payee(payee)))
+						.and_then(|past| files(past, t.base_amount_minor));
+					let mut line = simple_line(t, place.map(|(envelope, _)| envelope));
+					line.filing = place.map(|(_, filing)| filing.to_owned());
+					line.into_row()
+				})
+				.collect();
 			openbudget_db::insert_many_fast(&self.tx, headers).await?;
 			openbudget_db::insert_many_fast(&self.tx, lines).await?;
 		}

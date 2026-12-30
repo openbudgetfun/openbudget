@@ -21,14 +21,15 @@ pub(super) const HOST: &str = "bridge.example.org";
 /// In every user name and password the provider makes.
 pub(super) const CANARY: &str = "canary";
 
-/// What a bank says of one payment: its id, when it posted, the amount, and
-/// what it was for.
+/// What a bank says of one payment: its id, when it posted, the amount, what
+/// it was for and, from some banks, who was paid.
 #[derive(Clone)]
 pub(super) struct Payment {
 	pub(super) id: String,
 	pub(super) posted: Day,
 	pub(super) amount: String,
 	pub(super) name: String,
+	pub(super) payee: Option<String>,
 }
 
 /// A payment `ago` days and a few seconds before now, so that it is already
@@ -39,6 +40,15 @@ pub(super) fn paid(id: &str, ago: i64, amount: &str, name: &str) -> Payment {
 		posted: leptoskit_db::now() - chrono::Duration::days(ago) - chrono::Duration::seconds(5),
 		amount: amount.into(),
 		name: name.into(),
+		payee: None,
+	}
+}
+
+/// The same from a bank that says who was paid.
+pub(super) fn paid_to(id: &str, ago: i64, amount: &str, payee: &str) -> Payment {
+	Payment {
+		payee: Some(payee.into()),
+		..paid(id, ago, amount, &format!("CARD {payee} 0001"))
 	}
 }
 
@@ -129,7 +139,13 @@ impl World {
 					.iter()
 					.filter(|p| (start..end).contains(&p.posted.timestamp()))
 					.map(|p| {
-						json!({"id": p.id, "posted": p.posted.timestamp(), "amount": p.amount, "description": p.name})
+						let mut sent = json!({
+							"id": p.id, "posted": p.posted.timestamp(), "amount": p.amount, "description": p.name,
+						});
+						if let Some(payee) = &p.payee {
+							sent["payee"] = json!(payee);
+						}
+						sent
 					})
 					.collect();
 				let at = leptoskit_db::now() - chrono::Duration::days(held.age);

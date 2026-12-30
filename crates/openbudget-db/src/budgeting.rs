@@ -747,7 +747,24 @@ pub struct TransactionLine {
 	pub memo: Option<String>,
 	#[db(default = 0)]
 	pub sort_order: i32,
+	/// Who chose the envelope when the person did not: `rule` or `history` for
+	/// OpenBudget, `app` for a connected AI app, or `undone` once the person
+	/// took that back. Empty when the person chose it themselves.
+	pub filing: Option<String>,
 }
+
+/// `filing`: the payee's rule named the envelope.
+pub const BY_RULE: &str = "rule";
+/// `filing`: the person always filed this payee there.
+pub const BY_HISTORY: &str = "history";
+/// `filing`: a connected AI app filed it.
+pub const BY_APP: &str = "app";
+/// Every `filing` of a payment that has an envelope the person did not choose.
+/// None of them says where the person puts a payee.
+pub const NOT_THEIR_CHOICE: [&str; 3] = [BY_RULE, BY_HISTORY, BY_APP];
+/// `filing`: it was filed for the person and they took it out again,
+/// so it waits for them and is never filed automatically a second time.
+pub const TAKEN_BACK: &str = "undone";
 
 /// Pair linking the outgoing and incoming legs of an account-to-account transfer.
 #[table(name = "transfer")]

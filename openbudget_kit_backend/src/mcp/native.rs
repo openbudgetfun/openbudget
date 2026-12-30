@@ -466,7 +466,7 @@ async fn dispatch(call: Call<'_>, name: &str, mut args: Value) -> Result<Value, 
 			if let Some(ask) = spending_cuts::confirm_proposal(&call, &proposal, &args).await? {
 				return Ok(ask);
 			}
-			let proposal = guide::proposals::apply(call.state, call.user, proposal.id).await?;
+			let proposal = guide::proposals::apply(call.state, call.user, proposal.id, guide::proposals::AppliedBy::App).await?;
 			Ok(resolved(&proposal, "Applied"))
 		}
 		"dismiss_proposal" => {

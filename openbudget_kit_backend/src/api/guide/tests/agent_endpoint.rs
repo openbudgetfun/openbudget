@@ -709,6 +709,11 @@ async fn then_every_entity_bound_tool_refuses_the_entity() {
 	let calls = [
 		("list_envelopes", json!({"entityId": eid})),
 		("search_transactions", json!({"entityId": eid})),
+		("list_unsorted", json!({"entityId": eid})),
+		(
+			"propose_file_payments",
+			json!({"entityId": eid, "description": "Shop", "envelopeId": ids[0], "reason": "Test"}),
+		),
 		("get_tax_report", json!({"entityId": eid})),
 		("list_tax_categories", json!({"entityId": eid})),
 		("get_net_worth", json!({"entityId": eid})),
