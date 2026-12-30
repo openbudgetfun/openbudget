@@ -9,12 +9,13 @@ Keep it disabled until the private infrastructure and owner approvals below are 
 
 The implementation lives in [`tools/store/ios/`](../../tools/store/ios):
 
-| File                | Purpose                                                                                                                          |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `release.sh`        | Dry run, signing, ephemeral keychain cleanup, private IPA custody, review preflight and guarded delivery.                        |
-| `install-tools.sh`  | Installs pinned, checksum-verified `lk`, `monosecret` and 1Password CLI release binaries when requested and verifies `wasm-opt`. |
-| `monosecret.toml`   | Separate `ios_store` signing and `ios_review` submission profiles.                                                               |
-| `validate-xcode.sh` | Shared credential-free Xcode `>= 26` and `iPhoneOS` SDK `>= 26` validation and selection for all macOS jobs.                     |
+| File                    | Purpose                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `release.sh`            | Dry run, signing, ephemeral keychain cleanup, private IPA custody, review preflight and guarded delivery.                        |
+| `build-diagnostics.awk` | Names the reason a signed build failed from its private log, printing only allow-listed words.                                   |
+| `install-tools.sh`      | Installs pinned, checksum-verified `lk`, `monosecret` and 1Password CLI release binaries when requested and verifies `wasm-opt`. |
+| `monosecret.toml`       | Separate `ios_store` signing and `ios_review` submission profiles.                                                               |
+| `validate-xcode.sh`     | Shared credential-free Xcode `>= 26` and `iPhoneOS` SDK `>= 26` validation and selection for all macOS jobs.                     |
 
 ## Actual lk 0.5.2 build layout
 
@@ -188,6 +189,15 @@ already exist (never overwriting an existing profile). `lk build --release --pla
 manual signing settings and the child environment scrubbed of the injected secret variables and `OP_SERVICE_ACCOUNT_TOKEN`.
 Raw `lk`, `security`, and `codesign` output is suppressed on failure so credential material cannot
 reach logs.
+
+When the `lk` build itself fails, `build-diagnostics.awk` says why without printing the log. It is an
+allow-list: it considers only lines in a recognised form (`error:`, Rust `error[...]`,
+`** ARCHIVE FAILED **`, `Error Domain=` and a few fixed codesign and linker messages), and within
+those prints only words from a fixed list in the script. Every other word, number, path and
+identifier becomes `[masked]`. The team ID, identity, profile, keychain password, home and work
+paths are also passed in and masked by value. It prints at most 40 distinct lines and then whether
+the archive or the export step failed. To make a new message readable, add the fixed words the tool
+uses, never a value or a loose pattern, and extend the leak tests in `tests/test_ios_store.sh`.
 
 Cleanup runs after successful validation (before printing success) and again from `EXIT`/`INT`/`TERM`
 traps on any failure. It restores the original keychain search list with

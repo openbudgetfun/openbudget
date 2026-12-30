@@ -113,6 +113,26 @@ cleanup_all() {
 	exit "$rc"
 }
 
+# Explains a failed signed build in a public workflow log. The raw log never leaves
+# the private work directory: build-diagnostics.awk prints only fixed words it
+# recognises. Each known value is passed to it as well, as a second mask.
+explain_build_failure() {
+	local log="$1" signer="$2" names="$work_dir/public-names.txt" report
+	shift 2
+	# Names already public in this checkout: locked crates and tracked sources.
+	{
+		sed -n 's/^name = "\(.*\)"$/\1/p' Cargo.lock
+		git ls-files -- '*.rs' '*.swift' | sed 's|.*/||'
+	} >"$names" 2>/dev/null || true
+	# An awk error could quote its input, so it is dropped and only said to have happened.
+	if report="$(LC_ALL=C DIAGNOSTIC_SIGNER="$signer" DIAGNOSTIC_SECRETS="$(printf '%s\n' "$@")" \
+		awk -f "$script_dir/build-diagnostics.awk" "$names" "$log" 2>/dev/null)"; then
+		printf 'What the build reported, with everything unrecognised masked:\n%s\n' "$report" >&2
+	else
+		echo "The build log could not be summarised safely." >&2
+	fi
+}
+
 toml_value() {
 	awk -v section="$2" -v key="$3" '
 		{
@@ -651,6 +671,9 @@ cmd_signed_build() {
 	local profile_uuid
 	profile_uuid="$(verify_profile "$profile_plist_file" "$team_id" "$COMMON_BUNDLE_ID" "provisioning profile")" ||
 		die "provisioning profile does not match the OpenBudget team or bundle ID"
+	# Only masks the name in a failure report, so a profile without one is fine.
+	local profile_name
+	profile_name="$(plist_raw "$profile_plist_file" Name)" || profile_name=""
 	rm -f "$profile_plist_file"
 	profile_plist_file=""
 
@@ -748,6 +771,8 @@ EOF
 		LEPTOSKIT_IOS_PROVISIONING_PROFILE="$profile_uuid" \
 		lk build --release --platform ios --app-target ios --export-method app-store-connect \
 		--build-number "$COMMON_BUILD_NUMBER" >"$build_log" 2>&1; then
+		explain_build_failure "$build_log" "$identity_name" "$team_id" "$identity_hash" "$identity_name" \
+			"$profile_uuid" "$profile_name" "$keychain_password" "$work_dir" "$HOME"
 		die "signed iOS build failed; raw build output suppressed"
 	fi
 
