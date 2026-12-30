@@ -120,7 +120,7 @@ pub(crate) fn bell(session: &Session) -> (String, Element) {
 	let badge = (count > 0).then(|| {
 		View()
 			.test_id("unread-badge")
-			.class("absolute -right-[9px] -top-[8px] h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-[1rem] px-[4px]")
+			.class("absolute -right-[9px] -top-[8px] min-h-[18px] min-w-[18px] items-center justify-center rounded-[18px] px-[4px]")
 			.class(BG_BALLPOINT)
 			.child(
 				Text(if count > 9 { "9+".to_owned() } else { count.to_string() })
