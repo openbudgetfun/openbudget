@@ -1085,7 +1085,7 @@ CodeSign $leak_temp/App.app (in target 'App' from project 'Host')
     /usr/bin/codesign --force --sign $leak_hash --keychain $leak_keychain
 $leak_home/openbudget/.leptoskit/ios/Host.xcodeproj: error: RevenueCat_RevenueCat does not support provisioning profiles, but provisioning profile $leak_profile has been manually specified. Set the provisioning profile value to "Automatic" in the build settings editor. (in target 'RevenueCat_RevenueCat' from project 'RevenueCat')
 error: No profile for team '$leak_team' matching '$leak_profile' found: Xcode couldn’t find any provisioning profiles matching '$leak_team/$leak_profile'.
-error: Provisioning profile “$leak_profile” doesn’t include signing certificate “$leak_identity”.
+error: Provisioning profile “${leak_profile}” doesn’t include signing certificate “${leak_identity}”.
 error: Signing certificate $leak_identity is not valid for code signing.
 ${esc}[1m${esc}[91merror${esc}[0m${esc}[1m: could not compile \`openbudget_kit_app\` (lib) due to 2 previous errors${esc}[0m
 error[E0432]: unresolved import \`$leak_unknown\`

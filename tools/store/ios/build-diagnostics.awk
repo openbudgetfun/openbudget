@@ -54,6 +54,7 @@ BEGIN {
 	add(words, "selected set setting settings sign signature signed signer signing space specified")
 	add(words, "status store support supported switch tab target targets team type unable unexpected")
 	add(words, "unknown unsupported user valid value values version xcode xcode's xcodebuild")
+	add(words, "code_sign_identity dock onto")
 	add(words, "-allowprovisioningupdates errsecinternalcomponent & -")
 
 	# Swift, Clang, the linker, packages and Rust.
