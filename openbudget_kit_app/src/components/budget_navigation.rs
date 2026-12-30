@@ -121,6 +121,7 @@ fn navigation_row_inner(navigation: &Navigation, label: String, route: Route) ->
 		Route::FinesAndFees(_) => Some((Icon::Alert, crate::theme::SLATE)),
 		Route::Payees(_) => Some((Icon::Accounts, crate::theme::TEAL)),
 		Route::Rules(_) => Some((Icon::Check, crate::theme::INDIGO)),
+		Route::Post(_) => Some((Icon::Plan, crate::theme::PINK)),
 		_ => None,
 	};
 	navigation

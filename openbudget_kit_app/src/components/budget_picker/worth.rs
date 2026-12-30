@@ -30,7 +30,7 @@ pub(crate) fn read<T: Clone + Send + Sync + 'static>(
 }
 
 #[track_caller]
-pub(super) fn read_at<T: Clone + Send + Sync + 'static>(
+pub(crate) fn read_at<T: Clone + Send + Sync + 'static>(
 	key: impl std::hash::Hash,
 	session: &Session,
 	revision: impl std::hash::Hash,

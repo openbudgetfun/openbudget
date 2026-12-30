@@ -71,6 +71,9 @@ macro_rules! every_scenario {
 			days_are_counted_by_the_calendar,
 			another_budget_and_a_viewer_change_nothing,
 			the_list_groups_every_account_by_payee,
+			a_filing_is_undone_with_the_rule_it_made,
+			the_sorted_pile_says_who_filed_and_goes_back_pile_by_pile,
+			the_count_on_the_way_in_is_the_lists_own,
 			two_thousand_payments_are_sorted_at_once,
 		);
 	};

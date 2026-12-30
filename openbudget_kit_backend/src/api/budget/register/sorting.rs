@@ -48,6 +48,22 @@ const SAMPLES: usize = 3;
 const NO_TRANSFER: &str = "NOT EXISTS (SELECT 1 FROM transfer tf \
 	WHERE tf.from_transaction_id=t.id OR tf.to_transaction_id=t.id)";
 
+/// Why the payment `t` with the line `l` cannot be filed: see [`Held`].
+const HELD: &str = "CASE WHEN t.kind NOT IN ('standard','history') \
+	OR l.amount_minor<>t.amount_minor \
+	OR l.ledger_account_id IS NOT NULL OR EXISTS (SELECT 1 FROM transaction_line o \
+	WHERE o.transaction_id=t.id AND o.id<>l.id) THEN 2 \
+	WHEN EXISTS (SELECT 1 FROM ledger_period_lock c \
+	WHERE c.entity_id=t.entity_id AND c.lock_date>=t.date) \
+	OR (t.external_id IS NOT NULL AND EXISTS (SELECT 1 FROM journal j \
+	WHERE j.source_transaction_id=t.id AND j.entity_id=t.entity_id \
+	AND j.status='posted')) THEN 1 ELSE 0 END";
+
+/// The payments `t` that leave an on-budget account, with their lines `l`.
+const SPENDING: &str = "FROM \"transaction\" t JOIN account a ON a.id=t.account_id \
+	JOIN transaction_line l ON l.transaction_id=t.id \
+	WHERE a.on_budget AND t.amount_minor<0 AND l.amount_minor<0";
+
 /// Picks the lines `l` whose envelope the person did not choose.
 pub(super) fn not_their_choice() -> String {
 	format!(
@@ -102,19 +118,62 @@ struct Payment {
 	base: i64,
 	currency: String,
 	account_name: String,
-	/// Whether it was filed for the person and they took that back.
-	taken_back: bool,
+	/// Where it is now, and the mark on it.
+	spot: Spot,
 	bank_category: Option<String>,
 	held: Held,
 }
 
+impl Payment {
+	/// Whether it was filed for the person and they took that back.
+	fn taken_back(&self) -> bool {
+		self.spot.filing.as_deref() == Some(TAKEN_BACK)
+	}
+}
+
+/// The envelope a payment is in, if any, and the mark that says who chose.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Spot {
+	envelope: Option<Uuid>,
+	filing: Option<String>,
+}
+
+impl Spot {
+	fn new(envelope: Option<Env>, filing: Option<&str>) -> Self {
+		Self {
+			envelope: envelope.map(|envelope| envelope.uuid()),
+			filing: filing.map(str::to_owned),
+		}
+	}
+
+	fn write(&self) -> Value {
+		let envelope = self.envelope.map(Env::from_uuid);
+		json!({"envelopeId": envelope, "filing": self.filing})
+	}
+
+	/// Only a spot that sorting itself leaves a payment in: no envelope, or
+	/// one that carries its mark. With `chosen`, also one the person chose.
+	fn read(v: &Value, chosen: bool) -> Result<Self> {
+		let spot = Self::new(optional(v, "envelopeId")?, string(v, "filing").as_deref());
+		let known = match (&spot.envelope, spot.filing.as_deref()) {
+			(None, mark) => mark.is_none_or(|mark| mark == TAKEN_BACK),
+			(Some(_), None) => chosen,
+			(Some(_), Some(mark)) => NOT_THEIR_CHOICE.contains(&mark),
+		};
+		known
+			.then_some(spot)
+			.ok_or_else(|| invalid("That cannot be undone"))
+	}
+}
+
 /// Which payments to read.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Which {
+enum Which<'a> {
 	/// Those with no envelope.
 	Unsorted,
 	/// Those whose envelope the person did not choose.
 	Automatic,
+	/// Those in one spot.
+	At(&'a Spot),
 }
 
 fn undecodable(value: &Sql) -> ApiError {
@@ -267,7 +326,7 @@ impl Register {
 	async fn payments(
 		&self,
 		k: Book,
-		which: Which,
+		which: Which<'_>,
 		whom: Option<&Whom>,
 		as_of: Option<Day>,
 	) -> Result<Vec<Payment>> {
@@ -277,24 +336,25 @@ impl Register {
 			"SELECT t.id, l.id, t.account_id, t.payee_id, t.description, t.kind, {date}, \
 			 t.amount_minor, t.base_amount_minor, a.currency_code, a.name, l.filing, \
 			 (SELECT MIN(b.category) FROM bank_entry b WHERE b.transaction_id=t.id), \
-			 CASE WHEN t.kind NOT IN ('standard','history') OR l.amount_minor<>t.amount_minor \
-			 OR l.ledger_account_id IS NOT NULL OR EXISTS (SELECT 1 FROM transaction_line o \
-			 WHERE o.transaction_id=t.id AND o.id<>l.id) THEN 2 \
-			 WHEN EXISTS (SELECT 1 FROM ledger_period_lock c \
-			 WHERE c.entity_id=t.entity_id AND c.lock_date>=t.date) \
-			 OR (t.external_id IS NOT NULL AND EXISTS (SELECT 1 FROM journal j \
-			 WHERE j.source_transaction_id=t.id AND j.entity_id=t.entity_id \
-			 AND j.status='posted')) THEN 1 ELSE 0 END \
-			 FROM \"transaction\" t JOIN account a ON a.id=t.account_id \
-			 JOIN transaction_line l ON l.transaction_id=t.id \
-			 WHERE t.entity_id={book} AND a.on_budget AND t.amount_minor<0 \
-			 AND l.amount_minor<0 AND {NO_TRANSFER}",
+			 {HELD}, l.envelope_id {SPENDING} AND t.entity_id={book} AND {NO_TRANSFER}",
 			date = self.date_text(),
 		);
-		q.and(match which {
+		let which = match which {
 			Which::Unsorted => "l.envelope_id IS NULL".into(),
 			Which::Automatic => not_their_choice(),
-		});
+			Which::At(spot) => {
+				let envelope = spot.envelope.map_or_else(
+					|| "l.envelope_id IS NULL".to_owned(),
+					|envelope| format!("l.envelope_id={}", q.arg(Sql::Uuid(envelope))),
+				);
+				let filing = spot.filing.as_ref().map_or_else(
+					|| "l.filing IS NULL".to_owned(),
+					|filing| format!("l.filing={}", q.arg(Sql::Text(filing.clone()))),
+				);
+				format!("{envelope} AND {filing}")
+			}
+		};
+		q.and(which);
 		match whom {
 			Some(Whom::Payee(pid)) => {
 				let x = q.arg(Sql::Uuid(pid.uuid()));
@@ -332,7 +392,10 @@ impl Register {
 				base: int(&row[8])?,
 				currency: some_text(&row[9])?,
 				account_name: some_text(&row[10])?,
-				taken_back: text(&row[11])?.as_deref() == Some(TAKEN_BACK),
+				spot: Spot {
+					envelope: key::<Envelope>(&row[14])?.map(|envelope| envelope.uuid()),
+					filing: text(&row[11])?,
+				},
 				bank_category: text(&row[12])?,
 				held: match int(&row[13])? {
 					0 => Held::No,
@@ -521,8 +584,11 @@ impl Register {
 
 	pub(super) async fn sorting(&mut self, m: &str, v: &Value) -> Result<Value> {
 		let k = id(v, "entityId")?;
-		if m == "list" {
-			return self.unsorted(k, v).await;
+		match m {
+			"list" => return self.unsorted(k, v).await,
+			"count" => return self.waiting(k).await,
+			"sorted" => return self.sorted(k, v).await,
+			_ => {}
 		}
 		if self.book(k)?.archived_at.is_some() {
 			return Err(invalid("An archived budget rejects changes"));
@@ -533,16 +599,30 @@ impl Register {
 		match m {
 			"file" => self.file(k, v, as_of).await,
 			"undo" => self.undo(k, v).await,
+			"restore" => self.restore(k, &v["undo"]).await,
 			_ => {
 				let known = self.known(k, as_of).await?;
 				let mut filed = 0;
+				let mut moves = Vec::with_capacity(known.len());
 				for ((envelope, filing), payments) in known {
-					self.put(k, &payments, Some(envelope), Some(filing)).await?;
+					let to = Spot::new(Some(envelope), Some(filing));
+					moves.extend(self.shift(k, &payments, &to).await?);
 					filed += payments.len();
 				}
-				Ok(json!({"filedCount": filed}))
+				Ok(json!({"filedCount": filed, "undo": {"moves": moves}}))
 			}
 		}
+	}
+
+	/// Refuses an envelope that is not this budget's, without saying whether
+	/// it is another's.
+	async fn own_envelope(&self, k: Book, envelope: Env) -> Result<()> {
+		self.ensure_envelope(k, envelope)
+			.await
+			.map_err(|err| match err.status.is_server_error() {
+				true => err,
+				false => missing("Envelope"),
+			})
 	}
 
 	/// Files the payments to one payee, or some of them, where the person
@@ -550,12 +630,7 @@ impl Register {
 	/// what the person took back: that waits for them.
 	async fn file(&mut self, k: Book, v: &Value, as_of: Option<Day>) -> Result<Value> {
 		let envelope: Env = id(v, "envelopeId")?;
-		self.ensure_envelope(k, envelope).await.map_err(|err| {
-			match err.status.is_server_error() {
-				true => err,
-				false => missing("Envelope"),
-			}
-		})?;
+		self.own_envelope(k, envelope).await?;
 		let whom = Whom::named(self, k, v)
 			.await?
 			.ok_or_else(|| invalid("payeeId or description is required"))?;
@@ -566,12 +641,19 @@ impl Register {
 			));
 		}
 		let remember = v["remember"] == true;
+		let mut rule = Value::Null;
 		if remember {
 			let Whom::Payee(payee) = &whom else {
 				return Err(invalid("Only a payee can be remembered"));
 			};
-			let rule = json!({"entityId": k, "payeeId": payee, "envelopeId": envelope});
-			self.parties("transactionRule", "upsert", &rule).await?;
+			let was = self.for_payee(k, *payee).await?;
+			rule = json!({
+				"payeeId": payee,
+				"envelopeId": envelope,
+				"was": was.map(|r| json!({"envelopeId": r.envelope_id, "enabled": r.enabled})),
+			});
+			let kept = json!({"entityId": k, "payeeId": payee, "envelopeId": envelope});
+			self.parties("transactionRule", "upsert", &kept).await?;
 		}
 		let mut payments = self
 			.payments(k, Which::Unsorted, Some(&whom), as_of)
@@ -581,20 +663,88 @@ impl Register {
 		}
 		let asked = chosen.map_or(payments.len(), |chosen| chosen.len());
 		let locked = payments.iter().filter(|p| p.held == Held::Locked).count();
-		payments.retain(|p| p.held == Held::No && !(self.by_app && p.taken_back));
-		let filing = self.by_app.then_some(BY_APP);
-		self.put(k, &payments, Some(envelope), filing).await?;
+		payments.retain(|p| p.held == Held::No && !(self.by_app && p.taken_back()));
+		let to = Spot::new(Some(envelope), self.by_app.then_some(BY_APP));
+		let moves = self.shift(k, &payments, &to).await?;
 		Ok(json!({
 			"filedCount": payments.len(),
 			"lockedCount": locked,
 			"skippedCount": asked - payments.len() - locked,
 			"remembered": remember,
+			"undo": {"moves": moves, "rule": rule},
+		}))
+	}
+
+	/// Puts `payments` in `to`, and says what moved from where, which is what
+	/// [`Self::restore`] needs to put it all back.
+	async fn shift(&mut self, k: Book, payments: &[Payment], to: &Spot) -> Result<Vec<Value>> {
+		self.put(
+			k,
+			payments,
+			to.envelope.map(Env::from_uuid),
+			to.filing.as_deref(),
+		)
+		.await?;
+		let mut from: std::collections::BTreeMap<&Spot, Vec<Tid>> = Default::default();
+		for payment in payments {
+			from.entry(&payment.spot).or_default().push(payment.id);
+		}
+		Ok(from
+			.into_iter()
+			.map(|(was, ids)| json!({"was": was.write(), "now": to.write(), "transactionIds": ids}))
+			.collect())
+	}
+
+	/// Puts back what one filing or one undo changed, given the `undo` it
+	/// answered with, as if it had not happened: every payment to the spot it
+	/// was in, and the payee's rule as it was. What has changed since stays.
+	async fn restore(&mut self, k: Book, undo: &Value) -> Result<Value> {
+		let moves = undo["moves"]
+			.as_array()
+			.ok_or_else(|| invalid("undo is required"))?;
+		let (mut asked, mut restored) = (0, 0);
+		for step in moves {
+			let was = Spot::read(&step["was"], false)?;
+			let now = Spot::read(&step["now"], true)?;
+			let ids = ids(step)?.into_iter().collect::<HashSet<_>>();
+			if let Some(envelope) = was.envelope {
+				self.own_envelope(k, Env::from_uuid(envelope)).await?;
+			}
+			let mut payments = self.payments(k, Which::At(&now), None, None).await?;
+			payments.retain(|p| p.held == Held::No && ids.contains(&p.id));
+			self.shift(k, &payments, &was).await?;
+			asked += ids.len();
+			restored += payments.len();
+		}
+		let mut rule_restored = false;
+		if !undo["rule"].is_null() {
+			let payee: Pid = id(&undo["rule"], "payeeId")?;
+			let made: Env = id(&undo["rule"], "envelopeId")?;
+			let rule = self.for_payee(k, payee).await?;
+			if let Some(mut rule) = rule.filter(|r| r.envelope_id == made && r.enabled) {
+				let was = &undo["rule"]["was"];
+				if was.is_null() {
+					rule.destroy(&self.tx).await?;
+				} else {
+					let envelope: Env = id(was, "envelopeId")?;
+					self.own_envelope(k, envelope).await?;
+					rule.envelope_id = envelope;
+					rule.enabled = was["enabled"] == true;
+					rule.save(&self.tx).await?;
+				}
+				rule_restored = true;
+			}
+		}
+		Ok(json!({
+			"restoredCount": restored,
+			"keptCount": asked - restored,
+			"ruleRestored": rule_restored,
 		}))
 	}
 
 	/// Takes payments that were filed for the person out of their envelope:
-	/// the ones named, one payee's, or all of them. One the person has edited
-	/// since is theirs and stays.
+	/// the ones named, one payee's, those in one envelope or with one mark, or
+	/// all of them. One the person has edited since is theirs and stays.
 	async fn undo(&mut self, k: Book, v: &Value) -> Result<Value> {
 		let whom = Whom::named(self, k, v).await?;
 		let mut payments = self
@@ -603,10 +753,121 @@ impl Register {
 		if let Some(chosen) = chosen(v)? {
 			payments.retain(|p| chosen.contains(&p.id));
 		}
+		if let Some(envelope) = optional::<Envelope>(v, "envelopeId")? {
+			payments.retain(|p| p.spot.envelope == Some(envelope.uuid()));
+		}
+		if let Some(filing) = string(v, "filing") {
+			payments.retain(|p| p.spot.filing.as_ref() == Some(&filing));
+		}
 		let locked = payments.iter().filter(|p| p.held != Held::No).count();
 		payments.retain(|p| p.held == Held::No);
-		self.put(k, &payments, None, Some(TAKEN_BACK)).await?;
-		Ok(json!({"undoneCount": payments.len(), "lockedCount": locked}))
+		let to = Spot::new(None, Some(TAKEN_BACK));
+		let moves = self.shift(k, &payments, &to).await?;
+		Ok(json!({
+			"undoneCount": payments.len(),
+			"lockedCount": locked,
+			"undo": {"moves": moves},
+		}))
+	}
+
+	/// How many payments wait for an envelope, and to how many payees, for
+	/// the way in to the list. One read that sends no payment back.
+	async fn waiting(&self, k: Book) -> Result<Value> {
+		let mut q = Page::new(self.tx.dialect());
+		let book = q.arg(Sql::Uuid(k.uuid()));
+		q.sql = format!(
+			"SELECT COUNT(*), CAST(COALESCE(SUM(g.n),0) AS BIGINT) FROM (SELECT COUNT(*) AS n \
+			 {SPENDING} AND t.entity_id={book} AND {NO_TRANSFER} AND l.envelope_id IS NULL AND ({HELD})=0 \
+			 GROUP BY t.payee_id, CASE WHEN t.payee_id IS NULL THEN t.description ELSE '' END) g"
+		);
+		let row = &self.ask(q).await?[0];
+		Ok(json!({"groupCount": int(&row[0])?, "entryCount": int(&row[1])?}))
+	}
+
+	/// What was filed without asking or by a connected app, by payee,
+	/// envelope and who filed it, the latest first.
+	async fn sorted(&self, k: Book, v: &Value) -> Result<Value> {
+		let limit = if v["limit"].is_null() {
+			50
+		} else {
+			number(v, "limit")?
+		};
+		if !(1..=500).contains(&limit) {
+			return Err(invalid("limit must be between 1 and 500"));
+		}
+		let mut q = Page::new(self.tx.dialect());
+		let book = q.arg(Sql::Uuid(k.uuid()));
+		q.sql = format!(
+			"SELECT t.payee_id, CASE WHEN t.payee_id IS NULL THEN t.description ELSE '' END, \
+			 l.envelope_id, l.filing, a.currency_code, MIN(p.name), MIN(e.name), COUNT(*), \
+			 CAST(SUM(l.amount_minor) AS BIGINT), MAX({date}) \
+			 FROM transaction_line l JOIN \"transaction\" t ON t.id=l.transaction_id \
+			 JOIN account a ON a.id=t.account_id JOIN envelope e ON e.id=l.envelope_id \
+			 LEFT JOIN payee p ON p.id=t.payee_id \
+			 WHERE t.entity_id={book} AND {automatic} GROUP BY 1,2,3,4,5",
+			date = self.date_text(),
+			automatic = not_their_choice(),
+		);
+		#[derive(Default)]
+		struct Pile {
+			name: String,
+			envelope: String,
+			count: i64,
+			last: NaiveDate,
+			totals: Vec<(String, i64)>,
+		}
+		let mut piles: HashMap<(Whom, Env, String), Pile> = HashMap::new();
+		let mut entries = 0;
+		for row in self.ask(q).await? {
+			let described = some_text(&row[1])?;
+			let whom = Whom::new(key(&row[0])?, &described);
+			let pile = piles
+				.entry((whom, some_key(&row[2])?, some_text(&row[3])?))
+				.or_default();
+			pile.name = text(&row[5])?.unwrap_or(described);
+			pile.envelope = some_text(&row[6])?;
+			let count = int(&row[7])?;
+			pile.count += count;
+			entries += count;
+			pile.totals.push((some_text(&row[4])?, int(&row[8])?));
+			pile.last = pile.last.max(calendar(&row[9])?);
+		}
+		let group_count = piles.len();
+		let mut piles = piles.into_iter().collect::<Vec<_>>();
+		piles.sort_by(|((a, x, m), p), ((b, y, n), q)| {
+			(Reverse(p.last), &p.name, a, x.uuid(), m).cmp(&(
+				Reverse(q.last),
+				&q.name,
+				b,
+				y.uuid(),
+				n,
+			))
+		});
+		piles.truncate(limit as usize);
+		let items = piles
+			.into_iter()
+			.map(|((whom, envelope, filing), mut pile)| {
+				pile.totals.sort();
+				let (payee, description) = match whom {
+					Whom::Payee(pid) => (Some(pid), None),
+					Whom::Called(description) => (None, Some(description)),
+				};
+				json!({
+					"payeeId": payee,
+					"description": description,
+					"name": pile.name,
+					"envelopeId": envelope,
+					"envelopeName": pile.envelope,
+					"filing": filing,
+					"count": pile.count,
+					"lastDate": pile.last,
+					"totals": pile.totals.iter().map(|(currency, minor)| {
+						json!({"currencyCode": currency, "amountMinor": minor})
+					}).collect::<Vec<_>>(),
+				})
+			})
+			.collect::<Vec<_>>();
+		Ok(json!({"items": items, "groupCount": group_count, "entryCount": entries}))
 	}
 
 	/// The payments with no envelope in every account of `k`, by payee, the
@@ -722,6 +983,12 @@ impl Register {
 			past.similar = hints.similar(&name);
 			let bank_category = group.payments.iter().find_map(|p| p.bank_category.clone());
 			past.bank = bank_category.as_deref().and_then(|c| hints.bank(c));
+			let rule = past.rule.as_ref().map(|rule| {
+				json!({
+					"envelopeName": rule.envelope.and_then(|envelope| envelopes.get(&envelope)),
+					"envelopeId": rule.envelope,
+				})
+			});
 			let suggestion = match sorting::decide(&past) {
 				Decision::File { envelope, why, .. } => Some((envelope, why, true)),
 				Decision::Suggest { envelope, why } => Some((envelope, why, false)),
@@ -740,6 +1007,11 @@ impl Register {
 					},
 					"reason": reason(&why),
 					"sure": sure,
+					"steady": match &why {
+						Why::Rule => true,
+						Why::Filed { times, of } => times == of,
+						Why::RuleOff | Why::Similar { .. } | Why::Bank { .. } => false,
+					},
 				})
 			});
 			items.push(json!({
@@ -755,12 +1027,13 @@ impl Register {
 				"count": group.payments.len(),
 				"historyCount": group.payments.iter().filter(|p| p.history).count(),
 				"lockedCount": group.locked,
-				"takenBackCount": group.payments.iter().filter(|p| p.taken_back).count(),
+				"takenBackCount": group.payments.iter().filter(|p| p.taken_back()).count(),
 				"readyCount": ready,
 				"firstDate": group.payments.last().map(|p| p.date),
 				"lastDate": group.payments.first().map(|p| p.date),
 				"totals": totals(&group.payments)?,
 				"bankCategory": bank_category,
+				"rule": rule,
 				"suggestion": suggestion,
 				"samples": group.payments.iter().take(SAMPLES).map(|p| json!({
 					"transactionId": p.id,
@@ -869,7 +1142,7 @@ impl Register {
 
 /// Where `payment` goes without asking, given its payee's `past`.
 fn unasked(payment: &Payment, past: &Past<Env>) -> Option<(Env, &'static str)> {
-	(payment.held == Held::No && !payment.taken_back)
+	(payment.held == Held::No && !payment.taken_back())
 		.then(|| files(past, payment.base))
 		.flatten()
 }
@@ -880,6 +1153,17 @@ fn chosen(v: &Value) -> Result<Option<HashSet<Tid>>> {
 		return Ok(None);
 	}
 	Ok(Some(bulk_ids(v)?.into_iter().collect()))
+}
+
+/// The transactions one step of an undo names. There can be as many as one
+/// press filed, so the cap on a bulk change does not hold here.
+fn ids(v: &Value) -> Result<Vec<Tid>> {
+	v["transactionIds"]
+		.as_array()
+		.ok_or_else(|| invalid("transactionIds required"))?
+		.iter()
+		.map(|id| parse_id(id.as_str().unwrap_or_default(), "transactionId"))
+		.collect()
 }
 
 /// What the payments come to in each account currency. Currencies are never

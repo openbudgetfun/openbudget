@@ -20,6 +20,12 @@ fn theirs(envelope: &str) -> Filed {
 	(Some(envelope.to_owned()), None)
 }
 
+/// An answer apart from its way back, which has its own scenarios.
+fn counts(mut answer: Value) -> Value {
+	assert!(answer.as_object_mut().unwrap().remove("undo").is_some());
+	answer
+}
+
 const NOWHERE: Filed = (None, None);
 
 fn taken_back() -> Filed {
@@ -250,6 +256,7 @@ pub(super) async fn a_payee_always_in_one_envelope_is_filed_as_it_arrives(b: Boo
 	assert_eq!(list["filedCount"], 1);
 	let huge = b.group("TESCO").await;
 	assert_eq!(huge["suggestion"]["envelopeName"], "Groceries");
+	assert_eq!(huge["suggestion"]["steady"], true, "every earlier choice");
 	assert_eq!(
 		huge["suggestion"]["reason"],
 		"You put all 3 earlier payments there."
@@ -283,6 +290,7 @@ pub(super) async fn a_mixed_payee_waits_for_the_person(b: Book) {
 	let group = b.group("Amazon").await;
 	assert_eq!(group["suggestion"]["envelopeId"], home.as_str());
 	assert_eq!(group["suggestion"]["sure"], false);
+	assert_eq!(group["suggestion"]["steady"], false);
 	assert_eq!(
 		group["suggestion"]["reason"],
 		"You put 10 of 11 earlier payments there."
@@ -296,7 +304,7 @@ pub(super) async fn a_mixed_payee_waits_for_the_person(b: Book) {
 		)
 		.await;
 	assert_eq!(
-		filed,
+		counts(filed),
 		json!({"filedCount": 1, "lockedCount": 0, "skippedCount": 0, "remembered": true})
 	);
 	assert_eq!(b.bank_place("next").await, theirs(&gifts));
@@ -429,7 +437,10 @@ pub(super) async fn what_was_filed_can_be_taken_back(b: Book) {
 	let undone = b
 		.sorting("undo", json!({"transactionIds": [made[0]]}))
 		.await;
-	assert_eq!(undone, json!({"undoneCount": 1, "lockedCount": 0}));
+	assert_eq!(
+		counts(undone),
+		json!({"undoneCount": 1, "lockedCount": 0})
+	);
 	assert_eq!(b.place(&made[0]).await, taken_back());
 	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 0);
 	let group = b.group("TESCO").await;
@@ -536,7 +547,7 @@ pub(super) async fn what_is_settled_some_other_way_is_never_filed(b: Book) {
 	lock.lock_date = b.day(1);
 	lock.save(&b.state.db).await.unwrap();
 	assert_eq!(
-		b.sorting("undo", json!({})).await,
+		counts(b.sorting("undo", json!({})).await),
 		json!({"undoneCount": 0, "lockedCount": 1})
 	);
 	assert_eq!(b.place(&later).await, by(&food, "history"));
@@ -644,7 +655,7 @@ pub(super) async fn a_reconciled_payment_is_sorted_without_unlocking_it(b: Book)
 
 	// Taking back what OpenBudget filed leaves the person's three.
 	assert_eq!(
-		b.sorting("undo", json!({})).await,
+		counts(b.sorting("undo", json!({})).await),
 		json!({"undoneCount": 2, "lockedCount": 0})
 	);
 	assert_eq!(b.place(&ids[0]).await, theirs(&food));
@@ -867,6 +878,9 @@ pub(super) async fn another_budget_and_a_viewer_change_nothing(b: Book) {
 	let (viewer, headers) = person(&b.state).await;
 	let calls = [
 		("list", json!({"entityId": b.entity})),
+		("count", json!({"entityId": b.entity})),
+		("sorted", json!({"entityId": b.entity})),
+		("restore", json!({"entityId": b.entity, "undo": {"moves": []}})),
 		(
 			"file",
 			json!({"entityId": b.entity, "payeeId": payee, "envelopeId": food}),
@@ -893,8 +907,10 @@ pub(super) async fn another_budget_and_a_viewer_change_nothing(b: Book) {
 	b.state.invalidate_entity(b.entity);
 	for (method, args) in calls {
 		let answer = b.ask_as(&headers, "sorting", method, args).await;
-		if method == "list" {
+		if matches!(method, "list" | "count") {
 			assert_eq!(answer.unwrap()["entryCount"], 1);
+		} else if method == "sorted" {
+			assert_eq!(answer.unwrap()["entryCount"], 0);
 		} else {
 			assert_eq!(answer.unwrap_err().code, "ForbiddenException", "{method}");
 		}
@@ -915,6 +931,201 @@ pub(super) async fn another_budget_and_a_viewer_change_nothing(b: Book) {
 		.await
 		.unwrap_err();
 	assert_eq!(error.code, "ValidationException");
+}
+
+/// Undoing a filing leaves no trace of it: the payments wait again, one the
+/// person had taken back still says so, and the payee's rule is what it was.
+/// What they changed since is theirs and stays.
+pub(super) async fn a_filing_is_undone_with_the_rule_it_made(b: Book) {
+	let account = b.account("Everyday", Some((900_000, 200))).await;
+	let (food, fun) = (b.envelope("Groceries").await, b.envelope("Fun").await);
+	b.usual(&account, "TESCO", &food).await;
+	let taken = b.paid(&account, 3, -1_100, "TESCO", None).await;
+	b.sorting("fileKnown", json!({})).await;
+	b.sorting("undo", json!({})).await;
+	let plain = b.paid(&account, 2, -1_200, "TESCO", None).await;
+	let changed = b.paid(&account, 1, -1_300, "TESCO", None).await;
+	let payee = b.payee_id("TESCO").await;
+	let always = json!({"payeeId": payee, "envelopeId": fun, "remember": true});
+	let rules = async || {
+		b.ok("transactionRule", "list", json!({"entityId": b.entity}))
+			.await
+			.as_array()
+			.unwrap()
+			.iter()
+			.map(|r| (r["envelopeId"].as_str().unwrap().to_owned(), r["enabled"] == true))
+			.collect::<Vec<_>>()
+	};
+
+	// No rule before, and none after.
+	let filed = b.sorting("file", always.clone()).await;
+	assert_eq!(filed["filedCount"], 3);
+	assert_eq!(rules().await, [(fun.clone(), true)]);
+	let restored = b.sorting("restore", json!({"undo": filed["undo"]})).await;
+	assert_eq!(
+		restored,
+		json!({"restoredCount": 3, "keptCount": 0, "ruleRestored": true})
+	);
+	assert!(rules().await.is_empty());
+	assert_eq!(b.place(&taken).await, taken_back());
+	assert_eq!(b.place(&plain).await, NOWHERE);
+	assert_eq!(b.place(&changed).await, NOWHERE);
+	assert_eq!(b.spent(&fun).await.0, 0);
+	let again = b.sorting("restore", json!({"undo": filed["undo"]})).await;
+	assert_eq!(
+		again,
+		json!({"restoredCount": 0, "keptCount": 3, "ruleRestored": false}),
+		"a second undo finds nothing to do"
+	);
+
+	// The rule they had, turned off, comes back turned off. The payment they
+	// moved since stays where they put it.
+	b.rule("TESCO", &food, false).await;
+	let filed = b.sorting("file", always.clone()).await;
+	assert_eq!(rules().await, [(fun.clone(), true)]);
+	b.edit(&account, &changed, 1, -1_300, Some(&food)).await;
+	let restored = b.sorting("restore", json!({"undo": filed["undo"]})).await;
+	assert_eq!(
+		restored,
+		json!({"restoredCount": 2, "keptCount": 1, "ruleRestored": true})
+	);
+	assert_eq!(rules().await, [(food.clone(), false)]);
+	assert_eq!(b.place(&changed).await, theirs(&food));
+
+	// A rule they changed since is theirs too.
+	let filed = b.sorting("file", always).await;
+	b.rule("TESCO", &food, true).await;
+	let restored = b.sorting("restore", json!({"undo": filed["undo"]})).await;
+	assert_eq!(restored["ruleRestored"], false);
+	assert_eq!(rules().await, [(food.clone(), true)]);
+
+	// It only puts back what sorting moves: never into an envelope as the
+	// person's own choice, nor into another budget's.
+	let other = budget(&b.state, b.user).await;
+	let foreign = b.envelope_in(other, "Stock").await;
+	for (was, code) in [
+		(json!({"envelopeId": fun, "filing": null}), "ValidationException"),
+		(json!({"envelopeId": fun, "filing": "undone"}), "ValidationException"),
+		(json!({"envelopeId": null, "filing": "rule"}), "ValidationException"),
+		(json!({"envelopeId": foreign, "filing": "rule"}), "NotFoundException"),
+	] {
+		let undo = json!({"moves": [{
+			"was": was, "now": {"envelopeId": null, "filing": null}, "transactionIds": [plain],
+		}]});
+		let args = json!({"entityId": b.entity, "undo": undo});
+		let error = b.ask("sorting", "restore", args).await.unwrap_err();
+		assert_eq!(error.code, code, "{was}");
+	}
+	assert_eq!(b.place(&plain).await, NOWHERE);
+}
+
+/// What was filed without asking is a pile for each payee, envelope and who
+/// filed it, and one pile goes back, and comes back, on its own.
+pub(super) async fn the_sorted_pile_says_who_filed_and_goes_back_pile_by_pile(b: Book) {
+	let account = b.account("Everyday", Some((900_000, 200))).await;
+	let (food, fun) = (b.envelope("Groceries").await, b.envelope("Fun").await);
+	b.usual(&account, "TESCO", &food).await;
+	let habit = b.paid(&account, 3, -1_000, "TESCO", None).await;
+	b.sorting("fileKnown", json!({})).await;
+	let asked = b.paid(&account, 5, -1_000, "Cinema", None).await;
+	let by_app = json!({"entityId": b.entity, "payeeId": b.payee_id("Cinema").await,
+		"envelopeId": fun});
+	let answer = Box::pin(crate::api::budget::file_by_app(&b.state, b.user, &by_app))
+		.await
+		.unwrap();
+	assert_eq!(answer["undo"], Value::Null, "an app is not given the way back");
+	b.rule("TESCO", &fun, true).await;
+	let ruled = b.paid(&account, 1, -2_500, "TESCO", None).await;
+	b.paid(&account, 0, -100, "Kiosk", None).await;
+
+	let piles = async || {
+		let sorted = b.sorting("sorted", json!({})).await;
+		assert_eq!(sorted["groupCount"], sorted["items"].as_array().unwrap().len());
+		assert_eq!(sorted["entryCount"], b.unsorted().await["filedCount"]);
+		sorted["items"].clone()
+	};
+	let all = piles().await;
+	let shown = all
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|pile| {
+			(
+				pile["name"].as_str().unwrap().to_owned(),
+				pile["envelopeName"].as_str().unwrap().to_owned(),
+				pile["filing"].as_str().unwrap().to_owned(),
+				pile["totals"][0]["amountMinor"].as_i64().unwrap(),
+			)
+		})
+		.collect::<Vec<_>>();
+	let pile = |name: &str, envelope: &str, filing: &str, minor: i64| {
+		(name.to_owned(), envelope.to_owned(), filing.to_owned(), minor)
+	};
+	assert_eq!(
+		shown,
+		[
+			pile("TESCO", "Fun", "rule", -2_500),
+			pile("TESCO", "Groceries", "history", -1_000),
+			pile("Cinema", "Fun", "app", -1_000),
+		]
+	);
+	assert_eq!(
+		b.sorting("sorted", json!({"limit": 1})).await["groupCount"],
+		3,
+		"the count is of them all"
+	);
+
+	// One pile of a payee's two.
+	let one = json!({"payeeId": all[1]["payeeId"], "envelopeId": food, "filing": "history"});
+	let undone = b.sorting("undo", one).await;
+	assert_eq!(undone["undoneCount"], 1);
+	assert_eq!(b.place(&habit).await, taken_back());
+	assert_eq!(b.place(&ruled).await, by(&fun, "rule"));
+	b.sorting("restore", json!({"undo": undone["undo"]})).await;
+	assert_eq!(b.place(&habit).await, by(&food, "history"));
+
+	// All of them, and each back with its own mark.
+	let undone = b.sorting("undo", json!({})).await;
+	assert_eq!(undone["undoneCount"], 3);
+	assert_eq!(piles().await, json!([]));
+	let restored = b.sorting("restore", json!({"undo": undone["undo"]})).await;
+	assert_eq!(restored["restoredCount"], 3);
+	assert_eq!(piles().await, all);
+	assert_eq!(b.place(&asked).await, by(&fun, "app"));
+}
+
+/// The way in counts what the list shows, and nothing it does not.
+pub(super) async fn the_count_on_the_way_in_is_the_lists_own(b: Book) {
+	let account = b.account("Everyday", Some((900_000, 200))).await;
+	let food = b.envelope("Groceries").await;
+	let counted = async || {
+		let list = b.unsorted().await;
+		let count = b.sorting("count", json!({})).await;
+		assert_eq!(count["groupCount"], list["groupCount"]);
+		assert_eq!(count["entryCount"], list["entryCount"]);
+		(
+			count["groupCount"].as_i64().unwrap(),
+			count["entryCount"].as_i64().unwrap(),
+		)
+	};
+	assert_eq!(counted().await, (0, 0));
+	for (ago, payee) in [(1, "TESCO"), (2, "TESCO"), (3, "Kiosk")] {
+		b.paid(&account, ago, -1_000, payee, None).await;
+	}
+	b.paid(&account, 1, -1_000, "TESCO", Some(&food)).await;
+	b.paid(&account, 1, 5_000, "Work", None).await;
+	b.ok(
+		"transaction",
+		"create",
+		json!({"input": {
+			"accountId": account, "date": b.date(1), "amountMinor": -900,
+			"payeeName": "Market", "description": "Market",
+			"lines": [{"amountMinor": -400, "envelopeId": food}, {"amountMinor": -500}],
+		}}),
+	)
+	.await;
+	assert_eq!(counted().await, (2, 3));
+	assert_eq!(b.unsorted().await["otherCount"], 1);
 }
 
 /// The list goes payee by payee across every account, keeps currencies
@@ -1089,6 +1300,11 @@ pub(super) async fn two_thousand_payments_are_sorted_at_once(b: Book) {
 	.await;
 	assert_eq!(b.sorting("fileKnown", json!({})).await["filedCount"], 97);
 	assert_eq!(b.sorting("undo", json!({})).await["undoneCount"], 97);
+	// One press can move more than a bulk change may, and so can its undo.
+	let rest = json!({"payeeId": list["items"][1]["payeeId"], "envelopeId": food});
+	let filed = b.sorting("file", rest).await;
+	let restored = b.sorting("restore", json!({"undo": filed["undo"]})).await;
+	assert_eq!(restored["restoredCount"], filed["filedCount"]);
 	for item in list["items"].as_array().unwrap() {
 		b.sorting(
 			"file",

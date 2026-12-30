@@ -479,6 +479,7 @@ mod later {
 				| Route::Payees(_)
 				| Route::Plans(_)
 				| Route::Rules(_)
+				| Route::Post(_)
 				| Route::AppImport(_)
 				| Route::InboxReceipts(_)
 				| Route::AccountSettings(_)
@@ -679,6 +680,7 @@ mod later {
 				budgets::entity_id::more::delete_account::Page(inner, &navigation)
 			}
 			Route::Rules(inner) => budgets::entity_id::more::rules::Page(inner, &navigation),
+			Route::Post(inner) => budgets::entity_id::post::Page(inner, &navigation),
 			Route::AppImport(inner) => budgets::entity_id::more::import::Page(inner, &navigation),
 			Route::InboxReceipts(inner) => {
 				budgets::entity_id::more::receipts::Page(inner, &navigation)

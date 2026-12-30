@@ -116,5 +116,17 @@ async fn a_budget_that_keeps_books_records_each_payment_it_files() {
 
 #[tokio::test]
 async fn sorting_needs_a_signed_in_person() {
-	anonymous(S, &["list", "file", "fileKnown", "undo"]).await;
+	anonymous(
+		S,
+		&[
+			"list",
+			"count",
+			"sorted",
+			"file",
+			"fileKnown",
+			"undo",
+			"restore",
+		],
+	)
+	.await;
 }

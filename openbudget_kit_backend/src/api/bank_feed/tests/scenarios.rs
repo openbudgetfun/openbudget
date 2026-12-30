@@ -1,5 +1,6 @@
 //! What must hold whatever a bank says.
 
+pub(super) use super::sorting::a_filing_is_undone_with_the_rule_it_made;
 pub(super) use super::sorting::a_late_bank_change_keeps_a_filed_payment_in_place;
 pub(super) use super::sorting::a_missing_envelope_or_a_rule_turned_off_stops_filing;
 pub(super) use super::sorting::a_mixed_payee_waits_for_the_person;
@@ -8,7 +9,9 @@ pub(super) use super::sorting::a_reconciled_payment_is_sorted_without_unlocking_
 pub(super) use super::sorting::a_rule_for_a_hidden_envelope_files_nothing;
 pub(super) use super::sorting::another_budget_and_a_viewer_change_nothing;
 pub(super) use super::sorting::days_are_counted_by_the_calendar;
+pub(super) use super::sorting::the_count_on_the_way_in_is_the_lists_own;
 pub(super) use super::sorting::the_list_groups_every_account_by_payee;
+pub(super) use super::sorting::the_sorted_pile_says_who_filed_and_goes_back_pile_by_pile;
 pub(super) use super::sorting::two_thousand_payments_are_sorted_at_once;
 pub(super) use super::sorting::what_an_app_filed_is_not_the_persons_choice;
 pub(super) use super::sorting::what_is_settled_some_other_way_is_never_filed;

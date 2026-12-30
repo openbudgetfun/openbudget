@@ -107,6 +107,7 @@ impl Section {
 			| Route::Payees(_)
 			| Route::Plans(_)
 			| Route::Rules(_)
+			| Route::Post(_)
 			| Route::AppImport(_)
 			| Route::Goals(_)
 			| Route::WhatIf(_)

@@ -59,6 +59,7 @@ use crate::routes::Navigation;
 use crate::routes::Payees;
 use crate::routes::Recurring;
 use crate::routes::Route as AppRoute;
+use crate::routes::Post;
 use crate::routes::Rules;
 use crate::routes::Tax;
 use crate::routes::WhatIf;
@@ -488,7 +489,14 @@ fn error(screen: &Screen, part: Part) -> Option<Element> {
 
 /// Destinations from Settings/More: a crisp Skribble shortcut grid on wide
 /// windows, and clean ruled rows on phones where More holds the overflow tabs.
-fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts: bool) -> Element {
+fn destinations(
+	navigation: &Navigation,
+	session: &session::Session,
+	entity_id: &str,
+	books: bool,
+	receipts: bool,
+) -> Element {
+	let letters = crate::components::post::waiting(session, entity_id);
 	let id = || entity_id.to_owned();
 	let wide = navigation::table_width();
 	let tile = |label: &str, desc: &str, route: AppRoute, icon: Icon, hue: Hue| {
@@ -594,6 +602,16 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 						FinesAndFees { entity_id: id() }.into(),
 						Icon::Alert,
 						CORAL,
+					))
+					.child(tile(
+						En.post_title(),
+						&letters.map_or_else(
+							|| En.post_tile().to_owned(),
+							|letters| En.post_waiting(letters),
+						),
+						Post::new(id()).into(),
+						Icon::Plan,
+						PINK,
 					))
 					.child(tile(
 						En.payees_title(),
@@ -709,6 +727,14 @@ fn destinations(navigation: &Navigation, entity_id: &str, books: bool, receipts:
 				)
 				// After the phone's own rows, so Taxes and Books stay above
 				// the fold there.
+				.child(navigation_row(
+					navigation,
+					letters.map_or_else(
+						|| En.post_title().to_owned(),
+						|letters| En.post_row_waiting(letters),
+					),
+					Post::new(id()),
+				))
 				.child(navigation_row(navigation, En.payees_title(), Payees::new(id())))
 				.child(navigation_row(navigation, En.rules_title(), Rules::new(id()))),
 		)
@@ -1395,7 +1421,13 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 				.as_ref()
 				.and_then(|e| enable_books(&screen, e, busy.is_some())),
 		)
-		.child(destinations(navigation, &route.entity_id, books, receipts))
+		.child(destinations(
+			navigation,
+			&screen.session,
+			&route.entity_id,
+			books,
+			receipts,
+		))
 		.child(
 			View()
 				.class(

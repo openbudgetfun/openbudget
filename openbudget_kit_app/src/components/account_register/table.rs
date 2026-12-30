@@ -767,8 +767,22 @@ impl Ledger {
 				View()
 					.class("flex-row flex-wrap items-start gap-x-3")
 					.child(self.view_options())
-					.children(self.result_count()),
+					.children(self.result_count())
+					.children(self.to_the_post()),
 			)
+	}
+
+	/// From the payments here with no envelope to all of them, payee by
+	/// payee.
+	fn to_the_post(&self) -> Option<Element> {
+		(self.filter == Filter::Uncategorised && self.account.on_budget).then(|| {
+			let navigation = self.ctx.navigation.clone();
+			let post = crate::routes::Post::new(&self.ctx.route.entity_id);
+			calm::forward_action(En.post_from_filter())
+				.role(Role::Link)
+				.test_id("register-to-post")
+				.on_press(move || navigation.navigate(post.clone()))
+		})
 	}
 
 	/// How many rows a narrowed list shows, once all of them are read.
