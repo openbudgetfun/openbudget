@@ -164,6 +164,8 @@ pub const EXEMPT: &[(&str, &str)] = &[
 		"monzo_connection",
 		"changes on every read; the accounts and entries it brings are noted by their own tables",
 	),
+	("notification", "what one person was told, which changes nothing in the budget"),
+	("over_budget_look", "how the plan looked to a job; the plan's own tables note what moves it"),
 	(
 		"simplefin_connection",
 		"changes on every read; the accounts and entries it brings are noted by their own tables",

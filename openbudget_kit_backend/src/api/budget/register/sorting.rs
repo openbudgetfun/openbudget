@@ -64,6 +64,46 @@ const SPENDING: &str = "FROM \"transaction\" t JOIN account a ON a.id=t.account_
 	JOIN transaction_line l ON l.transaction_id=t.id \
 	WHERE a.on_budget AND t.amount_minor<0 AND l.amount_minor<0";
 
+/// When the latest payment that nobody has sorted arrived in each budget, of
+/// those that came by themselves, from a bank or a schedule, and were both
+/// made and added since `since`. Rows of a pasted statement or an import were
+/// brought in by someone who is looking at them.
+pub(crate) async fn arrived_unsorted(
+	db: &impl Read,
+	since: Day,
+) -> Result<HashMap<Book, Day>> {
+	let mut q = Page::new(db.dialect());
+	let made = q.arg(Sql::Timestamp(since));
+	let added = q.arg(Sql::Timestamp(since));
+	q.sql = format!(
+		"SELECT DISTINCT t.id {SPENDING} AND {NO_TRANSFER} AND t.kind='standard' \
+		 AND ((t.external_id IS NOT NULL AND t.external_id NOT LIKE 'csv:%') \
+		 OR t.recurring_transaction_id IS NOT NULL) \
+		 AND l.envelope_id IS NULL AND {HELD}=0 AND t.date>={made} AND t.created_at>={added}"
+	);
+	let ids = db
+		.fetch(Statement {
+			sql: q.sql,
+			args: q.args,
+		})
+		.await?
+		.iter()
+		.map(|row| some_key(&row[0]))
+		.collect::<Result<Vec<Tid>>>()?;
+	let mut latest = HashMap::new();
+	for ids in ids.chunks(CHUNK) {
+		for t in Transaction::query()
+			.filter(|t| t.id.in_list(ids.to_vec()))
+			.all(db)
+			.await?
+		{
+			let at = latest.entry(t.entity_id).or_insert(t.created_at);
+			*at = t.created_at.max(*at);
+		}
+	}
+	Ok(latest)
+}
+
 /// Picks the lines `l` whose envelope the person did not choose.
 pub(super) fn not_their_choice() -> String {
 	format!(

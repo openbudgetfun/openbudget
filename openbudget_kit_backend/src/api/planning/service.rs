@@ -22,7 +22,7 @@ pub(super) type Time = DateTime<Utc>;
 pub(super) fn midnight(d: NaiveDate) -> Time {
 	d.and_hms_opt(0, 0, 0).unwrap().and_utc()
 }
-pub(super) fn local(e: &Entity, now: Time) -> Result<(NaiveDate, i8)> {
+pub(crate) fn local(e: &Entity, now: Time) -> Result<(NaiveDate, i8)> {
 	let z = jiff::Timestamp::from_second(now.timestamp())
 		.and_then(|t| t.in_tz(&e.time_zone))
 		.map_err(|_| ApiError::validation("Unknown IANA time zone"))?;

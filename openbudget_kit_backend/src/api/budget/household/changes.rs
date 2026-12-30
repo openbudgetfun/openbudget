@@ -7,6 +7,8 @@
 //! removed member stops getting counters at once, and the counters, from the
 //! same snapshot.
 
+use std::collections::HashMap;
+
 use leptoskit_auth::Account as AuthAccount;
 use openbudget_api::BudgetChanges;
 use openbudget_db::Dialect;
@@ -130,6 +132,34 @@ pub(in crate::api) async fn versions(
 					proposals: count(10)?,
 				},
 			})
+		})
+		.collect()
+}
+
+/// How often each budget that is not archived changed in a way its plan can
+/// show: its accounts, its register or the plan itself. It only goes up.
+pub(crate) async fn plan_changes(db: &impl Read) -> Result<HashMap<Id<Entity>, i64>, ApiError> {
+	let rows = db
+		.fetch(Statement {
+			sql: format!(
+				"SELECT e.id, {counters} FROM entity e
+				LEFT JOIN budget_revision r ON r.id = e.id
+				LEFT JOIN ({waiting}) c ON c.budget_id = e.id
+				WHERE e.archived_at IS NULL",
+				counters = counter_columns(),
+				waiting = waiting_counts("1 = 1"),
+			),
+			args: vec![],
+		})
+		.await?;
+	rows.iter()
+		.map(|row| {
+			// After the id, in the order of `openbudget_db::changes::AREAS`.
+			let [accounts, register, plan] = [2, 3, 4].map(|index| match &row[index] {
+				Value::Int(count) => Ok(*count),
+				_ => Err(ApiError::internal("Invalid change counter")),
+			});
+			Ok((Id::from_uuid(super::facts::uuid(&row[0])?), accounts? + register? + plan?))
 		})
 		.collect()
 }

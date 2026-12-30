@@ -32,7 +32,9 @@ mod preferences;
 mod tests;
 
 pub(crate) use baseline::what_if as what_if_baseline;
+pub(crate) use notices::deadline_today as notice_deadline;
 pub(crate) use notices::select as notice_reminder;
+pub(crate) use service::local;
 #[cfg(test)]
 pub(crate) use service::call as service_call;
 

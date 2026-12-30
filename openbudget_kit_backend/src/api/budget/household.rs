@@ -74,7 +74,16 @@ pub(in crate::api) mod creators {
 	pub(in crate::api) use super::plan::create_allocation_if_absent;
 }
 
+pub(crate) use changes::plan_changes;
+pub(crate) use members::people_with;
 pub(crate) use plan::month_for;
+
+/// The budget `id` with the hold every write to it takes, removing a member
+/// included, until `tx` ends. None once it is gone.
+pub(crate) async fn held_entity(tx: &openbudget_db::Tx, id: Id<Entity>) -> Result<Option<Entity>, ApiError> {
+	locks::rows(tx, "entity", &[id.uuid()], locks::Mode::NoKeyUpdate).await?;
+	Ok(Entity::query().filter(|e| e.id.eq(id)).first(tx).await?)
+}
 
 use self::args::Args;
 
