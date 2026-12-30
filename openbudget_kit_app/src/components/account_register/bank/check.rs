@@ -195,7 +195,7 @@ pub(in crate::components::account_register) fn sheet(ledger: &Ledger) -> Option<
 				);
 			Alert(match (&phase, ended) {
 				(Phase::Failed, _) => En.bank_check_failed().to_owned(),
-				(_, true) => standing(&flow.feed),
+				(_, true) => standing(banks, &flow.feed),
 				_ => En.bank_check_no_update(&bank),
 			})
 			.class("text-base")

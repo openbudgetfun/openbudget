@@ -448,6 +448,7 @@ mod later {
 				| Route::Connect(_)
 				| Route::Join(_)
 				| Route::ConnectMonzo(_)
+				| Route::ConnectToken
 				| Route::SavedView(_) => Some(Self::Core),
 				Route::Reflect(_) => Some(Self::Reflect),
 				Route::Books(_)
@@ -545,6 +546,7 @@ mod later {
 			Route::ConnectMonzo(inner) => {
 				root_frame(&navigation, banks::monzo::Page(inner, &navigation))
 			}
+			Route::ConnectToken => root_frame(&navigation, banks::token::Page(&navigation)),
 			Route::Create(inner) => {
 				root_frame(&navigation, entities::create::Page(inner, &navigation))
 			}

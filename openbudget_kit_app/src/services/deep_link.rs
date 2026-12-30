@@ -89,6 +89,11 @@ pub(crate) fn route_for(link: &str, origins: &[String]) -> Option<Route> {
 				state: Some(state.to_owned()),
 			}))
 		}
+		// The steps for a setup token, which is pasted there. A link with
+		// anything more is not one of ours, whatever it carries.
+		["banks", "token"] if query.is_none_or(str::is_empty) => {
+			Some(Route::ConnectToken)
+		}
 		// Hosted Link's return to budget setup. The budget and the link are
 		// in the app's own memory, so the link carries only the two words.
 		["entities", "create"] => {
@@ -447,6 +452,26 @@ mod tests {
 			"https://user@openbudget.fun/entities/create?step=money&bank=return",
 			"http://openbudget.fun/entities/create?step=money&bank=return",
 			"openbudget://entities/create?step=money&bank=return\n",
+		] {
+			assert_eq!(route_for(link, &allowed()), None, "{link}");
+		}
+	}
+
+	/// The form takes a token only by hand, so a link that carries anything
+	/// is not one of ours.
+	#[test]
+	fn the_bank_token_form_opens_only_from_its_bare_address() {
+		for link in [
+			"https://openbudget.fun/banks/token",
+			"https://openbudget.fun/banks/token/",
+			"openbudget://banks/token",
+		] {
+			assert_eq!(route_for(link, &allowed()), Some(Route::ConnectToken), "{link}");
+		}
+		for link in [
+			"https://openbudget.fun/banks/token?token=abc",
+			"https://openbudget.fun/banks/token/abc",
+			"https://evil.example/banks/token",
 		] {
 			assert_eq!(route_for(link, &allowed()), None, "{link}");
 		}

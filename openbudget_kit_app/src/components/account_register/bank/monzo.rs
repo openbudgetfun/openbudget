@@ -208,12 +208,17 @@ fn content(
 	}
 }
 
-/// One numbered step, with everything it needs beneath its name.
-fn step(number: usize, title: &'static str, parts: impl IntoIterator<Item = Element>) -> Element {
+/// One numbered step, with everything it needs beneath its name. Text so
+/// large that it leaves no room beside the number goes under it.
+pub(super) fn step(
+	number: usize,
+	title: &'static str,
+	parts: impl IntoIterator<Item = Element>,
+) -> Element {
 	let (fill, ink) = crate::theme::MINT.badge();
 	View()
 		.role(leptoskit::native::Role::ListItem)
-		.class("min-w-0 flex-row items-start gap-3")
+		.class("min-w-0 flex-row flex-wrap items-start gap-3")
 		.child(
 			View()
 				.class("size-8 shrink-0 items-center justify-center rounded-[16px]")
@@ -226,7 +231,7 @@ fn step(number: usize, title: &'static str, parts: impl IntoIterator<Item = Elem
 		)
 		.child(
 			View()
-				.class("min-w-0 flex-1 gap-2")
+				.class("min-w-0 shrink grow basis-[12rem] gap-2")
 				.child(Text(title).class("text-base font-bold"))
 				.children(parts),
 		)
@@ -237,7 +242,7 @@ fn how(text: &'static str) -> Element {
 }
 
 /// What shows that a step worked.
-fn seen(text: &'static str) -> Element {
+pub(super) fn seen(text: &'static str) -> Element {
 	View()
 		.class("flex-row items-start gap-2")
 		.child(Icon::Check.draw("mt-0.5 size-5 shrink-0", crate::theme::MINT.pen))
@@ -312,16 +317,16 @@ fn copy(setup: RwSignal<Setup>, state: &Setup, address: &str) -> Option<Element>
 	}
 }
 
-/// Opens Monzo's developer site beside these steps, which the person goes
-/// back and forth between.
-fn open_developers() {
+/// Opens `url` beside these steps, which the person goes back and forth
+/// between.
+pub(super) fn open_beside(url: &'static str) {
 	#[cfg(all(target_arch = "wasm32", feature = "web"))]
 	if let Some(window) = web_sys::window() {
-		let _ = window.open_with_url_and_target_and_features(DEVELOPERS, "_blank", "noopener");
+		let _ = window.open_with_url_and_target_and_features(url, "_blank", "noopener");
 	}
 	#[cfg(not(all(target_arch = "wasm32", feature = "web")))]
-	tasks::spawn(async {
-		let _ = open_link(DEVELOPERS).await;
+	tasks::spawn(async move {
+		let _ = open_link(url).await;
 	});
 }
 
@@ -365,7 +370,7 @@ fn steps(
 						calm::forward_action(En.monzo_open_developers())
 							.role(leptoskit::native::Role::Link)
 							.class("self-start")
-							.on_press(open_developers),
+							.on_press(|| open_beside(DEVELOPERS)),
 						how(En.monzo_sign_in_how()),
 						how(En.monzo_sign_in_approve()),
 						seen(En.monzo_sign_in_seen()),

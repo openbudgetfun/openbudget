@@ -886,7 +886,7 @@ pub(super) fn sheet(ctx: &Context, account: Option<&Account>) -> Element {
 	)
 }
 
-fn kinds() -> [(AccountKind, &'static str, &'static str); 11] {
+pub(super) fn kinds() -> [(AccountKind, &'static str, &'static str); 11] {
 	use AccountKind::*;
 	[
 		KINDS[0],
