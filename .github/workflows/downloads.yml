@@ -329,10 +329,12 @@ jobs:
 
   # A pull request takes the same steps with a certificate made on the spot. It
   # cannot sign in to Azure, and nothing it signs leaves the computer.
+  # It needs the Windows app alone, so it does not depend on GitHub having a Mac
+  # free. Without that app, the first steps fail.
   rehearse-windows:
     name: Rehearse signing the Windows files
     needs: [command, app]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.command.result == 'success' && needs.app.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.command.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 45
     permissions:
