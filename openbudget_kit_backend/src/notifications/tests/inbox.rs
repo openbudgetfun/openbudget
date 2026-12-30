@@ -167,7 +167,8 @@ async fn someone_removed_or_given_a_smaller_role_sees_only_what_they_may() {
 	let home = budget(&state, owner, "Europe/London", 0).await;
 	let theirs = budget(&state, member, "Europe/London", 1).await;
 	share(&state, &home, member, "editor").await;
-	tell_all(&state, &home, owner).await;
+	// The bank is told of to whoever linked it: here, the member.
+	tell_all(&state, &home, member).await;
 	let bank = account(&state, &theirs, "GBP").await;
 	bill(&state, &bank, "monthly", "2027-03-13").await;
 	sweep(&state, "2027-03-10T10:00:00Z").await;
@@ -186,7 +187,7 @@ async fn someone_removed_or_given_a_smaller_role_sees_only_what_they_may() {
 	assert!(!inbox.to_string().contains(&home.id.to_string()));
 	assert_eq!(
 		list(&state, &ada).await["unread"],
-		3,
+		2,
 		"the owner keeps theirs"
 	);
 }
