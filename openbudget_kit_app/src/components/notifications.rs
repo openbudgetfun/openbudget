@@ -344,13 +344,13 @@ fn inbox(session: &Session, place: &Place) -> Element {
 	};
 	let choose = place
 		.navigation
-		.link(place.route(Some(CHOICES)), En.inbox_choose())
+		.link(place.route(Some(CHOICES)), En.tell_title())
 		.role(Role::Link)
 		.class("min-h-11 max-w-full flex-row items-center gap-1.5 rounded-lg px-2 -ml-2")
 		.class(HOVER_BG_MIST)
 		.child(Icon::Settings.draw("size-4 shrink-0", BALLPOINT))
 		.child(
-			Text(En.inbox_choose())
+			Text(En.tell_title())
 				.class("min-w-0 shrink text-base font-semibold")
 				.class(TEXT_BALLPOINT),
 		);
