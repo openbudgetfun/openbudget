@@ -196,7 +196,7 @@ async fn an_empty_inbox_and_one_that_cannot_be_read_say_so() {
 			wait_for(&mut tester, "Nothing new").await;
 			guard(&mut tester, "empty inbox");
 			assert_accessible(&tester, "empty inbox");
-			press(&mut tester, &link(En.inbox_choose())).await;
+			press(&mut tester, &link(En.tell_title())).await;
 			assert_eq!(
 				navigation.current().href().as_str(),
 				"/notifications?view=choices"
