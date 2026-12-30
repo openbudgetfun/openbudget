@@ -99,7 +99,7 @@ fn then_every_tool_it_expects_exists() {
 	let names = tool_names();
 	for (name, file) in golden() {
 		for question in &file.questions {
-			for tool in &question.expect.tools {
+			for tool in question.expect.tools.iter().chain(&question.expect.avoids) {
 				assert!(names.contains(tool), "{name}: {} expects unknown tool {tool}", question.id);
 			}
 		}
