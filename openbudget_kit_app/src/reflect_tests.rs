@@ -855,6 +855,45 @@ async fn reflect_keeps_one_primary_and_fits_at_every_width() {
 		.await;
 }
 
+/// Larger text wraps or takes another line on Reflect.
+#[tokio::test]
+async fn reflect_holds_larger_text() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut tester = six_month_household(&mut api, Navigation::new(route("home"))).await;
+			crate::test_api::assert_words_fit(&mut tester, "Reflect");
+		})
+		.await;
+}
+
+/// At the usual text size the four figures stay two to a line, however long
+/// the note under one of them is.
+#[tokio::test]
+async fn reflect_keeps_two_figures_to_a_line() {
+	for width in [320.0, 390.0] {
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				crate::navigation::TEST_WIDTH.set(width);
+				let mut api = Fixture::new().await;
+				let mut tester =
+					six_month_household(&mut api, Navigation::new(route("home"))).await;
+				tester.resize(width, 2600.0).unwrap();
+				let tops: Vec<f32> = tester
+					.find_all(&Finder::test_id("reflect-figure"))
+					.iter()
+					.map(|card| card.frame.y)
+					.collect();
+				let [first, second, third, fourth] = tops[..] else {
+					panic!("{tops:?}");
+				};
+				assert_eq!((first, third), (second, fourth), "{width} wide");
+				assert!(third > first, "{width} wide");
+			})
+			.await;
+	}
+}
+
 /// Every screen's header names its budget, even one opened straight from
 /// its address, before anything on the screen itself has been read.
 #[tokio::test]

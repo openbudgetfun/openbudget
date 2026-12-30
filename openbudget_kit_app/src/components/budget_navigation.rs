@@ -128,17 +128,17 @@ fn navigation_row_inner(navigation: &Navigation, label: String, route: Route) ->
 		.link(route, label.clone())
 		.role(Role::Link)
 		.test_id("budget-nav-link")
-		.class("min-h-11 flex-row items-center justify-between gap-3 py-2")
+		.class("min-h-11 flex-row items-center justify-between gap-[12px] py-2")
 		.children(mark.map(|(icon, hue)| {
 			View()
 				.aria_hidden(true)
-				.class("size-8 shrink-0 items-center justify-center rounded-lg border-2")
+				.class("size-[32px] shrink-0 items-center justify-center rounded-[8px] border-2")
 				.class(leptoskit_skribble::ink::tone_class("bg", hue.wash))
 				.class(leptoskit_skribble::ink::tone_class("border", hue.pen))
-				.child(icon.draw("size-5", hue.pen))
+				.child(icon.draw("size-[20px]", hue.pen))
 		}))
 		.child(Text(label).class("min-w-0 flex-1 text-base"))
-		.child(Icon::Right.draw("size-4", crate::theme::INK_2))
+		.child(Icon::Right.draw("size-[16px] shrink-0", crate::theme::INK_2))
 }
 
 pub(crate) fn back_to_more(navigation: &Navigation, entity_id: &str) -> Element {

@@ -384,7 +384,7 @@ fn age_of_money(session: &Session, entity: &str) -> Option<Element> {
 				Text(words)
 					.test_id("plan-age-of-money")
 					.aria_description(En.plan_age_of_money_hint())
-					.class("text-sm")
+					.class("max-w-full text-sm")
 					.class(TEXT_INK_2),
 			)
 		}

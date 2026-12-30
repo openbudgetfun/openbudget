@@ -371,12 +371,12 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 		}
 		list = list.child(
 			View()
-				.class("flex-row items-center gap-1")
+				.class("flex-row items-center gap-[4px]")
 				.child(account_kind_tile(
 					&account.kind,
 					crate::theme::hue_for(&account.name),
-					"size-9",
-					"size-5",
+					"size-[36px]",
+					"size-[20px]",
 				))
 				.child(
 					{
@@ -414,7 +414,8 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							false,
 						)
 					}
-					.class("relative min-h-16 min-w-0 flex-1 px-2")
+					.test_id("accounts-row")
+					.class("relative min-h-16 min-w-0 flex-1 px-[8px]")
 					.on_press(move || {
 						if matches!(nav.current(), crate::routes::Route::Accounts(active) if active.sheet.is_some())
 						{
@@ -429,6 +430,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 						&format!("Settings for {}", account.name),
 						Icon::More,
 					)
+					.class("size-[44px]!")
 					.on_press(move || settings_nav.navigate(settings.clone())),
 				),
 		);
@@ -522,7 +524,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							0
 						};
 						View()
-							.class("flex-row items-center gap-1.5")
+							.class("max-w-full flex-row items-center gap-1.5")
 							.child(
 								View()
 									.class("size-2.5 shrink-0 rounded-[2px] border")
@@ -531,7 +533,7 @@ fn overview(ctx: &Context, accounts: &[Account]) -> Element {
 							)
 							.child(
 								Text(format!("{} {pct}%", share.label))
-									.class("text-[0.8125rem] font-medium")
+									.class("min-w-0 shrink text-[0.8125rem] font-medium")
 									.class(TEXT_INK_2),
 							)
 					}))
@@ -782,7 +784,7 @@ fn account_kind_icon(kind: &str) -> Icon {
 fn account_kind_tile(kind: &str, hue: crate::theme::Hue, box_size: &str, icon_size: &str) -> Element {
 	View()
 		.aria_hidden(true)
-		.class("shrink-0 items-center justify-center rounded-lg border-2")
+		.class("shrink-0 items-center justify-center rounded-[8px] border-2")
 		.class(box_size)
 		.class(BG_PAPER)
 		.class(tone_class("border", hue.pen))
@@ -935,12 +937,12 @@ fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<E
 			let overdrawn = calm::overdrawn(account.balance_minor, &account.currency_code);
 			list = list.child(
 				View()
-					.class("flex-row items-center gap-1")
+					.class("flex-row items-center gap-[4px]")
 					.child(account_kind_tile(
 						&account.kind,
 						crate::theme::hue_for(&account.name),
-						"size-9",
-						"size-5",
+						"size-[36px]",
+						"size-[20px]",
 					))
 					.child(
 						crate::components::calm_forms::account_row(
@@ -950,7 +952,8 @@ fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<E
 							Some(account::kind_name(&account.kind).to_owned()),
 							false,
 						)
-						.class("relative min-h-16 min-w-0 flex-1 px-2")
+						.test_id("accounts-row")
+						.class("relative min-h-16 min-w-0 flex-1 px-[8px]")
 						.on_press(move || {
 							if matches!(nav.current(), crate::routes::Route::Accounts(active) if active.sheet.is_some())
 							{
@@ -965,6 +968,7 @@ fn tracking_section(ctx: &Context, accounts: &[Account], grid: bool) -> Option<E
 							&format!("Settings for {}", account.name),
 							Icon::More,
 						)
+						.class("size-[44px]!")
 						.on_press(move || settings_nav.navigate(settings.clone())),
 					),
 			);

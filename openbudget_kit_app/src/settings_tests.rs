@@ -456,6 +456,18 @@ async fn the_account_names_who_is_signed_in_once_it_is_known() {
 		.await;
 }
 
+/// Larger text wraps or takes another line on More.
+#[tokio::test]
+async fn more_holds_larger_text() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut tester, _) = ready(&mut api, 390.0, household()).await;
+			crate::test_api::assert_words_fit(&mut tester, "More");
+		})
+		.await;
+}
+
 /// Settings keeps one primary, fits and has touch-sized controls on phones,
 /// at every width.
 #[tokio::test]

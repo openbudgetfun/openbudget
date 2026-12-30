@@ -145,6 +145,19 @@ fn window_width() -> Option<f64> {
 	}
 }
 
+/// The window's width in points on a native host. A browser has none to give:
+/// its pages are laid out by the stylesheet.
+pub(crate) fn native_width() -> Option<f64> {
+	#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "extension")))]
+	{
+		None
+	}
+	#[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
+	{
+		window_width()
+	}
+}
+
 /// The window's height in points, where the host reports one.
 #[cfg(not(all(target_arch = "wasm32", feature = "web", not(feature = "extension"))))]
 fn window_height() -> Option<f64> {

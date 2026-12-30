@@ -466,11 +466,11 @@ pub(crate) fn chip(
 ) -> Element {
 	Pressable(accessible_label)
 		.aria_pressed(selected)
-		.class("min-h-11 max-w-full shrink-0 items-center justify-center rounded-lg min-[900px]:min-h-9")
+		.class("min-h-11 max-w-full shrink-0 flex-row items-center justify-center rounded-lg min-[900px]:min-h-9")
 		.child(
 			View()
 				.aria_hidden(true)
-				.class("min-h-8 max-w-full flex-row items-center justify-center gap-1.5 rounded-md border px-2.5 py-1")
+				.class("min-h-8 min-w-0 shrink flex-row items-center justify-center gap-1.5 rounded-md border px-2.5 py-1")
 				.class(tone_class(
 					"border",
 					if selected { BALLPOINT } else { CONTROL },

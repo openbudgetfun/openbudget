@@ -199,10 +199,10 @@ pub(crate) fn section(
 							View()
 								.aria_hidden(true)
 								.class("min-w-0 shrink flex-row flex-wrap items-center gap-x-2")
-								.child(Text(card.name.clone()).class("text-base font-semibold"))
+								.child(Text(card.name.clone()).class("max-w-full text-base font-semibold"))
 								.child(
 									Text(En.plan_credit_owes(&owed))
-										.class("text-sm")
+										.class("max-w-full text-sm")
 										.class(TEXT_INK_2),
 								),
 						)
@@ -210,7 +210,7 @@ pub(crate) fn section(
 							Text(En.plan_credit_spent(&spent))
 								.aria_hidden(true)
 								.class(FIGURES)
-								.class("shrink-0 text-sm"),
+								.class("max-w-full shrink-0 text-sm"),
 						)
 				}))
 		}

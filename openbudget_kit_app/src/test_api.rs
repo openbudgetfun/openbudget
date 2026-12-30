@@ -829,3 +829,131 @@ pub(crate) fn assert_accessible(tester: &WidgetTester, screen: &str) {
 		pending.extend(surface.children(id).iter().copied());
 	}
 }
+
+/// Every size a page's words must fit: a small and a usual phone at each text
+/// size a person is likely to choose. A native host scales the words alone. A
+/// browser scales every length but those in points, so there larger text is
+/// the same page on a narrower phone.
+pub(crate) const LARGE_TEXT: [(f32, f32); 12] = [
+	(320.0, 1.3),
+	(320.0, 1.6),
+	(320.0, 2.0),
+	(390.0, 1.3),
+	(390.0, 1.6),
+	(390.0, 2.0),
+	(320.0 / 1.3, 1.0),
+	(320.0 / 1.6, 1.0),
+	(320.0 / 2.0, 1.0),
+	(390.0 / 1.3, 1.0),
+	(390.0 / 1.6, 1.0),
+	(390.0 / 2.0, 1.0),
+];
+
+/// Lays the page out at each of [`LARGE_TEXT`] and checks that its words stay
+/// on the screen, inside what holds them and clear of each other. A name cut
+/// at its end shows a few letters at least, at their whole height. Lists
+/// everything that does not fit.
+pub(crate) fn assert_words_fit(tester: &mut WidgetTester, page: &str) {
+	let mut faults = Vec::new();
+	for (width, scale) in LARGE_TEXT {
+		crate::navigation::TEST_WIDTH.set(width);
+		tester.set_text_scale(scale);
+		tester.pump();
+		// Tall enough to show the whole page.
+		tester.resize(width, 9000.0).unwrap();
+		tester.pump();
+		for fault in words_that_do_not_fit(tester, width, scale) {
+			faults.push(format!("{page}, {width:.0} wide, text at {scale}: {fault}"));
+		}
+	}
+	assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
+}
+
+fn words_that_do_not_fit(tester: &WidgetTester, width: f32, scale: f32) -> Vec<String> {
+	use leptoskit::native::Frame;
+	/// Where something is drawn: left, top, right and bottom.
+	#[derive(Clone, Copy)]
+	struct Edges(f32, f32, f32, f32);
+	impl Edges {
+		fn within(self, other: Self) -> Self {
+			Self(
+				self.0.max(other.0),
+				self.1.max(other.1),
+				self.2.min(other.2),
+				self.3.min(other.3),
+			)
+		}
+		fn width(self) -> f32 {
+			self.2 - self.0
+		}
+		fn height(self) -> f32 {
+			self.3 - self.1
+		}
+	}
+
+	const EVERYWHERE: Edges = Edges(-1e6, -1e6, 1e6, 1e6);
+	let surface = tester.surface();
+	let root = surface.root().unwrap();
+	let mut faults = Vec::new();
+	let mut before: Vec<(String, Edges)> = Vec::new();
+	let mut pending = vec![(root, 0.0, 0.0, EVERYWHERE, EVERYWHERE, false, false)];
+	while let Some((node, x, y, clip, parent, cut, inside)) = pending.pop() {
+		let props = surface.props(node);
+		let id = props.test_id();
+		// "Skip to content" waits off the page for a keyboard.
+		if props.hidden == Some(true) || props.opacity == Some(0.0) || id == Some("plan-skip") {
+			continue;
+		}
+		let Some(Frame { x: left, y: top, width: across, height, .. }) = surface.frame(node) else {
+			continue;
+		};
+		let edges = Edges(x + left, y + top, x + left + across, y + top + height);
+		let inside = inside || id == Some("budget-main");
+		let seen = edges.within(clip);
+		if let Some(text) = props.text.as_deref().filter(|text| {
+			inside && !text.trim().is_empty() && seen.width() > 0.5 && seen.height() > 0.5
+		}) {
+			if seen.0 < -0.5 || seen.2 > width + 0.5 {
+				faults.push(format!("{text:?} leaves the screen at {:.0}", seen.2));
+			}
+			if edges.0 < parent.0 - 0.5 || edges.2 > parent.2 + 0.5 {
+				faults.push(format!("{text:?} is {across:.0} wide in {:.0}", parent.width()));
+			}
+			if cut {
+				// The two letters on a category's tile are a mark, not a name.
+				let mark = text.chars().count() <= 2;
+				if seen.width() < across.clamp(5.0, 20.0) - 0.5
+					|| (!mark && seen.height() < 15.0 * scale)
+				{
+					faults.push(format!(
+						"{text:?} shows {:.0} by {:.0}",
+						seen.width(),
+						seen.height()
+					));
+				}
+			} else if seen.width() < across - 0.5 || seen.height() < height - 0.5 {
+				faults.push(format!("{text:?} is cut"));
+			}
+			for (other, taken) in &before {
+				let shared = seen.within(*taken);
+				if shared.width() > 0.5 && shared.height() > 2.0 {
+					faults.push(format!(
+						"{text:?} at {:.0},{:.0} runs into {other:?}, which ends at {:.0},{:.0}",
+						seen.0, seen.1, taken.2, taken.3
+					));
+				}
+			}
+			before.push((text.to_owned(), seen));
+		}
+		let clips = props.clip == Some(true);
+		let clip = if clips { seen } else { clip };
+		pending.extend(
+			surface
+				.children(node)
+				.iter()
+				.rev()
+				.map(|&child| (child, edges.0, edges.1, clip, edges, clips, inside)),
+		);
+	}
+	faults
+}

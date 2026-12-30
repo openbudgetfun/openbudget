@@ -531,7 +531,7 @@ impl Shell<'_> {
 					(NavMode::Tab, name),
 				)
 				.child(nest::small_mark("size-[28px]"))
-				.child(name_line(name))
+				.child(calm::name_line(name, &format!("font-bold {TEXT_INK}")))
 				.child(Icon::Down.draw("size-[16px] shrink-0", INK_2))
 			}
 		}
@@ -1088,22 +1088,6 @@ fn tab_label(label: &str, weight: &str) -> Element {
 						),
 				),
 		)
-}
-
-/// A budget's name on one line, cut at its end. As [`calm::one_line`], in a
-/// frame as tall as a line of the reader's text: a fixed one cuts larger
-/// letters in half on a phone.
-fn name_line(name: &str) -> Element {
-	let line = |text: &str| {
-		Text(text.to_owned())
-			.class("text-sm leading-5 font-bold")
-			.class(TEXT_INK)
-	};
-	View()
-		.class("min-w-0 shrink flex-row items-start overflow-hidden")
-		.child(line("x").aria_hidden(true).class("w-0 overflow-hidden"))
-		// Lines after the first take no room, and are clipped.
-		.child(line(name).class("-mb-96 min-w-0 shrink truncate"))
 }
 
 /// Up to two initials for a budget's name: "Plan QA household" is "PQ".

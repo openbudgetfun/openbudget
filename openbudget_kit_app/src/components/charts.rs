@@ -452,10 +452,14 @@ fn written_labels(labels: &[String], strong: Option<usize>, most: usize) -> Vec<
 /// The x-axis labels under a chart, thinned so they never crowd: at most
 /// `most` are written, and `strong` is set in bold (today, this month).
 ///
+/// Where larger text in a browser leaves a phone 16 letters' width, every
+/// second one shows.
+///
 /// Each is as wide as the empty places on both sides of it allow, since one
 /// of thirty places on a phone is too narrow for "25y".
 fn x_axis(labels: &[String], strong: Option<usize>, most: usize) -> Element {
 	let written = written_labels(labels, strong, most);
+	let spaced = written_labels(labels, strong, most.div_ceil(2));
 	let places = |count: usize| View().class(format!("min-w-0 flex-[{count}] basis-0"));
 	let mut row = View().class("min-w-0 flex-1 flex-row");
 	let mut next = 0;
@@ -472,21 +476,25 @@ fn x_axis(labels: &[String], strong: Option<usize>, most: usize) -> Element {
 		// At an end there is room on one side only, and the label keeps to
 		// the end. Without room there either, it stays under its own place.
 		let (before, after, side) = match before.min(after) {
-			0 if at == 0 && after > 0 => (0, after, "text-start"),
-			0 if at + 1 == labels.len() && before > 0 => (before, 0, "text-end"),
-			both => (both, both, "text-center"),
+			0 if at == 0 && after > 0 => (0, after, "items-start"),
+			0 if at + 1 == labels.len() && before > 0 => (before, 0, "items-end"),
+			both => (both, both, "items-center"),
 		};
 		if at - before > next {
 			row = row.child(places(at - before - next));
 		}
 		let now = strong == Some(at);
 		row = row.child(
-			Text(labels[at].clone())
+			View()
 				.class(format!("min-w-0 flex-[{}] basis-0", before + 1 + after))
 				.class(side)
-				.class("text-[0.8125rem]")
-				.class(if now { "font-bold" } else { "" })
-				.class(tone_class("text", if now { INK } else { INK_3 })),
+				.class(if spaced.contains(&at) { "" } else { "max-[256px]:opacity-0" })
+				.child(
+					Text(labels[at].clone())
+						.class("text-[0.8125rem]")
+						.class(if now { "font-bold" } else { "" })
+						.class(tone_class("text", if now { INK } else { INK_3 })),
+				),
 		);
 		next = at + after + 1;
 	}
@@ -555,14 +563,18 @@ pub(crate) fn key(label: &str, hue: Hue, mark: KeyMark) -> Element {
 		layer(drawing)
 	});
 	View()
-		.class("flex-row items-center gap-1.5")
+		.class("min-w-0 shrink flex-row items-center gap-1.5")
 		.child(
 			View()
 				.class("relative h-3.5 w-[18px] shrink-0")
 				.aria_hidden(true)
 				.child(swatch),
 		)
-		.child(Text(label.to_owned()).class("text-sm").class(crate::theme::TEXT_INK_2))
+		.child(
+			Text(label.to_owned())
+				.class("min-w-0 shrink text-sm")
+				.class(crate::theme::TEXT_INK_2),
+		)
 }
 
 /// How a key entry draws its swatch.
@@ -1132,13 +1144,17 @@ impl BarChart {
 		if let Some(label) = self.flag_label.as_deref().filter(|_| !self.flagged.is_empty()) {
 			entries.push(
 				View()
-					.class("flex-row items-center gap-1.5")
+					.class("min-w-0 shrink flex-row items-center gap-1.5")
 					.child(
 						Text("!".to_owned())
-							.class("w-[18px] text-center font-bold")
+							.class("w-[18px] shrink-0 text-center font-bold")
 							.class(crate::theme::TEXT_OVERSPENT_PEN),
 					)
-					.child(Text(label.to_owned()).class("text-sm").class(crate::theme::TEXT_INK_2)),
+					.child(
+						Text(label.to_owned())
+							.class("min-w-0 shrink text-sm")
+							.class(crate::theme::TEXT_INK_2),
+					),
 			);
 		}
 		let edge = if navigation::table_width() { "" } else { "pr-2" };
@@ -1729,7 +1745,7 @@ mod tests {
 		// Where every label is written, each is centred under its own place.
 		let months: Vec<String> = ["Jul", "Aug", "Sep"].map(str::to_owned).to_vec();
 		let row = x_axis(&months, Some(2), 6).children.remove(1);
-		assert!(row.children.iter().all(|label| label.classes().classes().contains("text-center")));
+		assert!(row.children.iter().all(|label| label.classes().classes().contains("items-center")));
 
 		// The row still has a place for every bar, so a name stays under its own.
 		let row = x_axis(&years(25), None, 6).children.remove(1);
@@ -1737,7 +1753,7 @@ mod tests {
 		let places: f32 = resolved.children.iter().map(|part| part.style.flex_grow).sum();
 		assert_eq!(places, 25.0);
 		assert!(resolved.children.iter().all(|part| {
-			part.props.text.is_none() || part.style.flex_grow >= 3.0
+			part.children.is_empty() || part.style.flex_grow >= 3.0
 		}));
 	}
 

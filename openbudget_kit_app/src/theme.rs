@@ -613,6 +613,17 @@ pub(crate) fn budget_chrome_css() -> String {
 		   [data-testid=plan-drag-token] > :last-child,
 		   [data-testid=plan-month-title] > :last-child{{min-width:0;overflow-wrap:anywhere}}
 		 }}
+		 @media(max-width:599px){{
+		   [data-testid=accounts-total],[data-testid=accounts-row],[data-testid=plan-phone-row-heading],[data-testid=reflect-figure]{{container-type:inline-size}}
+		   [data-testid=accounts-total] > :nth-child(2){{font-size:min(1.5rem,16cqi)}}
+		   [data-testid=accounts-row] > :last-child{{font-size:min(1.125rem,16cqi)}}
+		   [data-testid=plan-phone-available] [data-testid^=money-] > :last-child{{font-size:min(.875rem,11cqi)}}
+		 }}
+		 @media(max-width:14rem){{
+		   [data-testid=plan-phone-figures]{{display:contents}}
+		   [data-testid=plan-phone-row-heading] > :first-child{{order:-2;min-width:5.5rem}}
+		   [data-testid=plan-phone-figures] > [data-testid=plan-row-menu]{{order:-1}}
+		 }}
 		 @media(max-width:429px){{
 		   [data-testid=plan-month-title] > :last-child{{font-size:min(1.5rem,10vw)}}
 		 }}

@@ -108,9 +108,9 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 		.child(
 			Heading(2, "Your first payday")
 				.class(DISPLAY)
-				.class("text-lg leading-7"),
+				.class("max-w-full text-lg leading-7"),
 		)
-		.child(calm::action("Hide these tips").on_press(move || hidden.set(true)));
+		.child(calm::action("Hide these tips").class("shrink").on_press(move || hidden.set(true)));
 	let list = View()
 		.role(Role::List)
 		.aria_label(format!("First payday, {finished} of 3 done"))
@@ -169,7 +169,7 @@ pub(crate) fn first_payday(month: &BudgetMonth, selection: &Selection) -> Option
 						View()
 							.class("flex-row flex-wrap items-center gap-x-4")
 							.children(step.action.map(|(label, run)| {
-								calm::action(label).class("font-bold").on_press(run)
+								calm::action(label).class("shrink font-bold").on_press(run)
 							}))
 							.child(
 								calm::action("Skip")

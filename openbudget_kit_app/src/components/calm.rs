@@ -117,6 +117,23 @@ pub(crate) fn one_line(text: impl Into<String>, size: Line, style: &str) -> Elem
 		)
 }
 
+/// A name or an amount on one line, cut at its end. As [`one_line`] at [`Line::Body`], in
+/// a frame as tall as a line of the reader's text: a fixed one cuts larger
+/// letters in half on a phone. Padding belongs on the returned frame: in
+/// `style` it would open a gap for the unseen letter that sets the height.
+pub(crate) fn name_line(name: &str, style: &str) -> Element {
+	let line = |text: &str| {
+		Text(text.to_owned())
+			.class("text-sm leading-5")
+			.class(style)
+	};
+	View()
+		.class("min-w-0 shrink flex-row items-start overflow-hidden")
+		.child(line("x").aria_hidden(true).class("w-0 overflow-hidden"))
+		// Lines after the first take no room, and are clipped.
+		.child(line(name).class("-mb-96 min-w-0 shrink truncate"))
+}
+
 /// Escape pressed anywhere inside `content` closes what `close` closes and
 /// sends focus back to `opener`, the control that opened it. `close` says
 /// whether anything was open, so an Escape with nothing to close is left for
