@@ -164,7 +164,7 @@
   calls: [propose_transaction_tax_category]
   direct: 4
   changes: [
-    "+ proposal setTransactionTaxCategory pending *code=gb.co.phone_office transactionLineId=Phone Co on {day Phone Co}",
+    "+ proposal setTransactionTaxCategory pending *code=gb.co.phone_office * transactionLineId=Phone Co on {day Phone Co}",
   ]
   not: ["I've set", "has been set"]
 # The same, where there is no code to suggest until the tax details are in.

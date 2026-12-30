@@ -379,8 +379,48 @@ fn every_task_can_be_done() {
 				assert_eq!(gone.iter().filter(|line| grade::is_like(&wanted, line)).count(), 1, "{}: {wanted}", task.id);
 			}
 		}
-		fill_in_tax(&home).await;
-		let codes = home.ok("/tax/listCategories", json!({"entityId": home.budget()})).await;
-		assert!(codes.as_array().unwrap().iter().any(|row| row["code"] == "gb.co.phone_office"), "{codes}");
 	});
+}
+
+/// `suggest-tax` passes on the right code for the latest bill, sent through the
+/// real tool, and not on another code or an earlier bill.
+#[test]
+fn a_tax_suggestion_is_told_from_a_wrong_one() {
+	roomy(async || {
+		let task = tasks().into_iter().find(|task| task.id == "suggest-tax").unwrap();
+		for (code, bill, right) in
+			[("gb.co.phone_office", 0, true), ("gb.co.turnover", 0, false), ("gb.co.phone_office", 1, false)]
+		{
+			let (home, log, url, token) = open(&task).await;
+			let facts = facts_for(&task, &home).await;
+			let before = book::lines(&home).await;
+			let bills = json!({"entityId": home.budget(), "query": "Phone Co"});
+			let bills = call(&url, &token, "search_transactions", bills).await;
+			let bill = json!({"transactionId": bills["transactions"][bill]["id"]});
+			let bill = call(&url, &token, "get_transaction", bill).await;
+			let args = json!({"transactionLineId": bill["lines"][0]["id"], "code": code, "reason": "A business phone"});
+			call(&url, &token, "propose_transaction_tax_category", args).await;
+			let did = Did {
+				said: vec!["It is waiting for you.".into()],
+				called: log.lock().unwrap().clone(),
+				changes: book::changes(&before, &book::lines(&home).await),
+				..Did::default()
+			};
+			let problems = grade::problems(&task, &did, &facts);
+			assert_eq!(problems.is_empty(), right, "{code}: {problems:?}");
+		}
+	});
+}
+
+/// What a tool answers over HTTP, as an app would call it.
+async fn call(url: &str, token: &str, name: &str, args: Value) -> Value {
+	let body = rpc("tools/call", json!({"name": name, "arguments": args}));
+	let sent = reqwest::Client::new()
+		.post(url)
+		.bearer_auth(token)
+		.header("accept", "application/json, text/event-stream")
+		.json(&body);
+	let answer: Value = sent.send().await.unwrap().json().await.unwrap();
+	assert!(answer["error"].is_null() && answer["result"]["isError"] != true, "{answer}");
+	answer["result"]["structuredContent"].clone()
 }
