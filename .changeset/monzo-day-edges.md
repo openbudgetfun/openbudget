@@ -1,9 +1,7 @@
 ---
-openbudget: user_fix
+openbudget: fix
 ---
 
-# Payments made late in the evening count in a new Monzo account
+# Count Monzo payments made around midnight
 
-If you added a Monzo account when it was already the next day in your budget's time zone but not yet in London, a payment made before London's midnight was kept as history and never came off the balance. It now counts. So does one made at midnight while Monzo is being read for the first time.
-
-An account you added before this update is left as it is. If it missed a payment this way, Reconcile shows the difference.
+An account opened from Monzo's balance counts from the earlier of the budget's day and London's, and the balance is dated from before Monzo is asked for it. A payment made after that balance is no longer taken for one it already had, whichever time zone the budget keeps. Found before Monzo was ever released.
