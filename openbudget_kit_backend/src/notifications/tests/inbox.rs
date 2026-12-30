@@ -346,12 +346,8 @@ async fn an_invitation_that_is_over_is_refused_by_id_and_leaves_the_inbox() {
 				.await;
 			}
 			_ => {
-				leptoskit_auth::EmailAddress::update()
-					.filter(|e| e.account_id.eq(s.guest))
-					.set(|e| e.verified_at, None)
-					.run(&s.state.db.system("test"))
-					.await
-					.unwrap();
+				let sql = "UPDATE auth_emails SET verified_at = NULL WHERE account_id = $1";
+				s.change(sql, vec![Value::Uuid(s.guest.uuid())]).await;
 			}
 		}
 		s.refused(&s.bola, &id, how).await;
