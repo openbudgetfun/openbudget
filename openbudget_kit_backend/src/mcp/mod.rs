@@ -288,7 +288,7 @@ fn guide() -> Guide {
 		.level_instructions(|level: AccessLevel| match level {
 			AccessLevel::Read => format!("- {}", instructions.read),
 			AccessLevel::Propose => format!("- {}", instructions.propose),
-			AccessLevel::Write => format!("- {}", instructions.write),
+			AccessLevel::Write => format!("- {}\n- {}", instructions.write, instructions.ask_which),
 		})
 		.prompt_injection_guard(false)
 }

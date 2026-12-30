@@ -57,6 +57,9 @@ macro_rules! every_scenario {
 			each_account_counts_only_its_own_pots,
 			a_list_that_comes_newest_first_is_read_whole,
 			a_payment_made_during_a_read_is_in_the_balance_or_waits,
+			a_balance_is_never_newer_than_a_payment_it_lacks,
+			a_payment_counts_once_where_the_day_is_ahead_of_london,
+			a_payment_counts_once_where_the_day_is_behind_london,
 			a_client_that_cannot_stay_connected_is_refused,
 			connecting_anew_takes_up_the_same_account,
 			no_secret_is_answered_exported_or_left_behind,
@@ -77,6 +80,19 @@ macro_rules! every_scenario {
 use every_scenario;
 
 every_scenario!(on_sqlite);
+
+/// London's day ends an hour earlier by UTC in summer.
+#[test]
+fn a_payment_is_dated_by_the_day_in_london() {
+	for (at, day) in [
+		("2026-12-29T23:59:59.999Z", "2026-12-29"),
+		("2026-12-30T00:00:00Z", "2026-12-30"),
+		("2026-06-30T22:59:59.999Z", "2026-06-30"),
+		("2026-06-30T23:00:00Z", "2026-07-01"),
+	] {
+		assert_eq!(day_in_london(at.parse().unwrap()).to_string(), day, "{at}");
+	}
+}
 
 struct Person {
 	user: User,
@@ -302,6 +318,22 @@ impl Home {
 		let mut row = self.row(id).await.unwrap();
 		change(&mut row);
 		row.save(&self.state.db).await.unwrap();
+	}
+
+	/// Moves everything read so far back to `at`, as if it was read then.
+	async fn was_read_at(&self, at: Day) {
+		BankFeed::update()
+			.filter(|f| f.entity_id.eq(self.entity))
+			.set(|f| f.balance_at, Some(at))
+			.run(&self.state.db)
+			.await
+			.unwrap();
+		BankEntry::update()
+			.filter(|b| b.entity_id.eq(self.entity))
+			.set(|b| b.created_at, at)
+			.run(&self.state.db)
+			.await
+			.unwrap();
 	}
 
 	async fn row(&self, id: Id<MonzoConnection>) -> Option<MonzoConnection> {

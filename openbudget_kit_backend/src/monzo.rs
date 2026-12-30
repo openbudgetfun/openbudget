@@ -85,6 +85,7 @@ use crate::secret_box;
 pub(crate) use self::leave::after_commit;
 pub(crate) use self::leave::enqueue_budget;
 pub(crate) use self::leave::enqueue_person;
+pub(crate) use self::read::day_in_london;
 
 type Result<T> = std::result::Result<T, ApiError>;
 type Day = DateTime<Utc>;

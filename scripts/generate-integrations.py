@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import textwrap
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -68,6 +69,13 @@ def render_tools_md(catalog: dict) -> str:
 
 def render_guide_body(catalog: dict) -> str:
     prompts = ", ".join(f"`{p['name']}`" for p in catalog["prompts"])
+    ask_which = textwrap.fill(
+        catalog["instructions"]["askWhich"],
+        width=78,
+        initial_indent="- ",
+        subsequent_indent="  ",
+        break_on_hyphens=False,
+    )
     return f"""# OpenBudget Money guide
 
 OpenBudget is an envelope budgeting app backed natively by LeptosKit. The
@@ -88,6 +96,7 @@ would, with these rules.
 - A delete takes two calls. The first deletes nothing and answers `willGo` and
   a `confirmationCode`. Show the person what would go, and send the code only
   after they say yes.
+{ask_which}
 - Tax category codes come from `list_tax_categories`. Any other code is
   refused.
 - Call `search_knowledge` before stating any tax rule, rate, threshold or

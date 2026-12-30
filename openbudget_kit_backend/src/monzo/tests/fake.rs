@@ -82,9 +82,11 @@ pub(super) fn iso(at: DateTime<Utc>) -> String {
 	at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// A settled card payment, or money in, `ago` days before now.
+/// A settled card payment, or money in, made `ago` days before this very
+/// moment: one made today is never from before anything the test did earlier,
+/// also just after midnight.
 pub(super) fn paid(id: &str, ago: i64, amount: i64, name: &str) -> Value {
-	let at = Utc::now() - Duration::days(ago) - Duration::minutes(5);
+	let at = Utc::now() - Duration::days(ago);
 	json!({
 		"id": id,
 		"amount": amount,

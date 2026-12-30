@@ -56,11 +56,15 @@ pub(super) struct ServerFacts {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Instructions {
 	pub shared: String,
 	pub read: String,
 	pub propose: String,
 	pub write: String,
+	/// Follows `write`, in the full rules and the plugin's skill too. One
+	/// sentence for every tool that changes an existing item.
+	pub ask_which: String,
 }
 
 #[derive(Deserialize)]

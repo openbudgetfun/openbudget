@@ -21,6 +21,7 @@ use openbudget_db::RecurringTransaction;
 use openbudget_db::SpendingCutTarget;
 use openbudget_db::Transaction;
 use openbudget_db::TransactionLine;
+use openbudget_db::Transfer;
 use serde_json::Value;
 use serde_json::json;
 
@@ -158,6 +159,13 @@ pub(super) async fn lines(home: &Home) -> Vec<String> {
 	for row in MonthlyAllocation::query().filter(|row| row.entity_id.eq(id)).all(db).await.unwrap() {
 		lines.push(format!("plan {} {} {}", row.month, rows.envelope(Some(row.envelope_id)), row.allocated_minor));
 	}
+	let linked: Vec<Id<Transaction>> = Transfer::query()
+		.all(db)
+		.await
+		.unwrap()
+		.iter()
+		.flat_map(|row| [row.from_transaction_id, row.to_transaction_id])
+		.collect();
 	for transaction in &rows.transactions {
 		let split = TransactionLine::query().filter(|row| row.transaction_id.eq(transaction.id)).all(db).await.unwrap();
 		let payee = rows.payee(transaction.payee_id);
@@ -172,7 +180,8 @@ pub(super) async fn lines(home: &Home) -> Vec<String> {
 			transaction.date.date_naive(),
 			transaction.amount_minor,
 			into.join("+"),
-			transaction.kind,
+			// A transfer is two payments and the row that links them.
+			if linked.contains(&transaction.id) { "transfer" } else { transaction.kind.as_str() },
 			transaction.status,
 		));
 	}
