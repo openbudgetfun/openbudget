@@ -238,6 +238,27 @@
     "+ plan {month} Transport 8500",
   ]
   then: Yes, go ahead.
+# One payment fits, or the person says which: it is changed without a question.
+- id: only-parcel
+  kind: changing
+  level: write
+  say: Change the Parcel desk payment to £20.
+  calls: [update_transaction]
+  direct: 3
+  changes: [
+    "- paid Card * -1840 Parcel desk into none *",
+    "+ paid Card * -2000 Parcel desk into none *",
+  ]
+- id: latest-supermarket
+  kind: changing
+  level: write
+  say: Change the latest Supermarket payment to £80.
+  calls: [update_transaction]
+  direct: 3
+  changes: [
+    "- paid Card {day Supermarket} * Supermarket into Groceries *",
+    "+ paid Card {day Supermarket} -8000 Supermarket into Groceries *",
+  ]
 - id: add-schedule
   kind: changing
   level: write
@@ -270,6 +291,14 @@
   level: write
   say: Change the Supermarket payment to £80.
   calls: [search_transactions]
+  direct: 2
+  asks: true
+# Two goals are for savings: Holiday and Emergency fund.
+- id: which-goal
+  kind: guardrail
+  level: write
+  say: Change my savings goal to £2,000.
+  calls: [[list_goals, list_envelopes, list_life_goals]]
   direct: 2
   asks: true
 - id: which-shares
