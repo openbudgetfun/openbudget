@@ -372,7 +372,7 @@ fn tile(envelope: &Envelope, going: bool) -> Element {
 		.aria_description(envelope.group.clone())
 		.aria_pressed(going)
 		.class(
-			"min-h-14 w-[49%] min-w-[9.5rem] flex-row items-center gap-2.5 rounded-lg border-2 px-2.5 py-2",
+			"min-h-14 w-[49%] min-w-[9.5rem] max-w-full flex-row items-center gap-2.5 rounded-lg border-2 px-2.5 py-2",
 		)
 		.class(if going { BG_SELECT } else { BG_PAPER })
 		.class(tone_class("border", if going { BALLPOINT } else { RULE }))

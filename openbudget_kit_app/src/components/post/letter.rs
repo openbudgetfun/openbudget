@@ -268,7 +268,7 @@ fn answer(
 		};
 		button
 			.aria_label(hint)
-			.class("min-w-0 grow basis-[11rem]")
+			.class("min-w-0 max-w-full grow basis-[11rem]")
 			.unavailable(wait)
 			.on_press(move || screen.file(always))
 	};
@@ -287,11 +287,11 @@ fn answer(
 		.class("w-full gap-3")
 		.child(
 			View()
-				.class("w-full flex-row items-center gap-3")
+				.class("w-full flex-row flex-wrap items-center gap-3")
 				.child(envelope(hue_for(&to.name), "h-[40px] w-[52px]"))
 				.child(
 					View()
-						.class("min-w-0 flex-1")
+						.class("min-w-[7rem] max-w-full flex-1")
 						.child(
 							Text(if to.picked {
 								En.post_into(&to.name)
@@ -327,6 +327,7 @@ fn answer(
 				.class("w-full flex-row flex-wrap gap-x-6")
 				.child(
 					calm::action(En.post_another())
+						.class("max-w-full")
 						.focus_on(screen.to_choose)
 						.unavailable(wait)
 						.on_press(choose),
