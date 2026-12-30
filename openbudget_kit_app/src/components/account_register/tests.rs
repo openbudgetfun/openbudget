@@ -36,6 +36,9 @@ thread_local! {
 	static RULE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 	/// The category Corner Fresh was last used with.
 	static LAST_USED: std::cell::Cell<&'static str> = const { std::cell::Cell::new("food") };
+	/// Whether both accounts are in pounds, with long names, so the overview
+	/// adds them up.
+	static ALL_IN_POUNDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 	/// Whether the payee list also has an employer that only ever pays in.
 	static PAYER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 	/// The documents each list answers with, by path; none by default.
@@ -149,6 +152,14 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 			let response = match path.as_str() {
 				// A budget with no accounts yet.
 				"/account/list" if body["entityId"] == json!("empty") => json!([]),
+				"/account/list" if ALL_IN_POUNDS.get() => {
+					let mut card = account("card", "Everyday credit card", "GBP");
+					card["kind"] = json!("creditCard");
+					card["balanceMinor"] = json!(-34_210);
+					let mut savings = account("savings", "Rainy day savings account", "GBP");
+					savings["balanceMinor"] = json!(1_234_567);
+					json!([account("bank", "Current account", "GBP"), savings, card])
+				}
 				"/account/list" => {
 					json!([
 						account("bank", "Everyday", "GBP"),
@@ -1856,6 +1867,20 @@ async fn a_phone_overview_pictures_the_money_too() {
 			super::READS_NET_WORTH.set(false);
 			// The phone draws the same line as a desk, under the accounts.
 			tester.get_by_text("Net worth since Jan").unwrap();
+		})
+		.await;
+}
+
+/// Larger text wraps or takes another line in the list of accounts.
+#[tokio::test(flavor = "current_thread")]
+async fn the_accounts_hold_larger_text() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			ALL_IN_POUNDS.set(true);
+			let (session, _) = fixture(false).await;
+			let (_, mut tester) = mount(Accounts::new("budget"), session, 390.0, 844.0);
+			appeared(&mut tester, &Finder::test_id("accounts-total")).await;
+			crate::test_api::assert_words_fit(&mut tester, "Accounts");
 		})
 		.await;
 }

@@ -465,7 +465,7 @@ fn fact(label: &str, value: String) -> Element {
 		.child(
 			Text(label.to_owned())
 				.aria_hidden(true)
-				.class("text-base")
+				.class("max-w-full text-base")
 				.class(crate::theme::TEXT_INK_2),
 		)
 		.child(
@@ -905,9 +905,10 @@ fn budget(screen: &Screen, entity: &Entity, busy: Option<&'static str>) -> Eleme
 			);
 		View()
 			.class("flex-row flex-wrap items-center gap-x-4 gap-y-2")
-			.child(Text(name).class("text-lg font-semibold"))
+			.child(Text(name).class("max-w-full text-lg font-semibold"))
 			.child(
 				calm::action("Change currency")
+					.class("shrink")
 					.unavailable(busy)
 					.on_press(move || open.changing_currency.set(true)),
 			)
@@ -1311,7 +1312,7 @@ fn account_actions(navigation: &Navigation, session: &Session, entity_id: &str) 
 				.link(crate::routes::AccountSettings::new(entity_id), label)
 				.role(Role::Link)
 				.class(BODY)
-				.class("min-h-11 min-w-11 justify-center rounded-lg px-2")
+				.class("min-h-11 min-w-11 max-w-full justify-center rounded-lg px-2")
 				.class(crate::theme::HOVER_BG_MIST)
 				.child(
 					Text(label)

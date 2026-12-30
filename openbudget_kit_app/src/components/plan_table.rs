@@ -171,7 +171,7 @@ const NAME: &str =
 	"min-w-0 flex-1 min-[900px]:flex-initial min-[900px]:w-[12.5rem] min-[900px]:min-w-[7rem] min-[1920px]:w-[15.5rem]";
 const DESKTOP: &str = "hidden min-[900px]:flex";
 const ROW: &str =
-	"min-h-10 flex-row items-center px-3 min-[900px]:min-h-[2.3125rem] min-[900px]:flex-nowrap";
+	"min-h-[40px] flex-row items-center px-[12px] min-[900px]:min-h-[2.3125rem] min-[900px]:flex-nowrap";
 
 /// The classes of the columns beside the category, sized for one month: each
 /// money column is as wide as its longest amount, whatever its currency and
@@ -669,12 +669,12 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 				status_words(words, &format!("text-start {pen_class}")).test_id("plan-status"),
 			);
 	}
-	let visual = bar(row).test_id(test_id).class("min-w-12 min-[900px]:min-w-6 flex-1");
+	let visual = bar(row).test_id(test_id).class("min-w-[48px] min-[900px]:min-w-6 flex-1");
 	View()
 		.role(Role::Cell)
 		.test_id("plan-cell-target")
 		.class(class)
-		.class("flex-row items-center justify-between gap-3 min-[900px]:gap-2 min-[900px]:pl-2")
+		.class("flex-row items-center justify-between gap-[12px] min-[900px]:gap-2 min-[900px]:pl-2")
 		.child(visual)
 		.child(
 			status_words(
@@ -689,16 +689,16 @@ fn progress(row: &EnvelopeMonth, currency: &str, class: &str, mark: Option<&str>
 			} else {
 				"plan-status"
 			})
-			.class("w-auto max-w-[60%] shrink-0 items-end min-[900px]:shrink min-[900px]:w-[11.5rem] min-[900px]:max-w-none min-[900px]:items-start"),
+			.class("w-auto max-w-[60%] shrink-0 justify-end min-[900px]:shrink min-[900px]:w-[11.5rem] min-[900px]:max-w-none min-[900px]:justify-start"),
 		)
 }
 
 /// What a category needs, in words. They name amounts, so where the room runs
 /// out they take a second line and are never cut.
 fn status_words(words: String, style: &str) -> Element {
-	View().class("min-w-0").child(
+	View().class("min-w-0 flex-row").child(
 		Text(words)
-			.class("max-w-full text-[0.8125rem] leading-4")
+			.class("min-w-0 shrink text-[0.8125rem] leading-4")
 			.class(style),
 	)
 }
@@ -799,7 +799,7 @@ fn row_name(name: &str, hue: crate::theme::Hue, letters: String) -> Element {
 	View()
 		.class("min-w-0 flex-row items-center gap-2")
 		.child(icon)
-		.child(calm::one_line(label, Line::Body, ""))
+		.child(calm::name_line(label, ""))
 }
 
 fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Element {
@@ -808,7 +808,7 @@ fn more(name: &str, kind: &'static str, id: &str, selection: &Selection) -> Elem
 	Pressable(format!("More actions for {name}"))
 		.test_id("plan-row-menu")
 		.class(
-			"min-h-11 min-w-11 shrink-0 items-center justify-center min-[900px]:min-h-9 min-[900px]:min-w-8",
+			"min-h-[44px] min-w-[44px] shrink-0 items-center justify-center min-[900px]:min-h-9 min-[900px]:min-w-8",
 		)
 		.child(Icon::More.draw("size-4", INK_3).test_id("plan-button-icon"))
 		.on_press(move || {
@@ -1108,9 +1108,13 @@ fn category(
 	};
 	let mut content = content
 		.class(ROW).class("max-[900px]:min-h-[60px] max-[900px]:flex-col max-[900px]:items-stretch max-[900px]:justify-center max-[900px]:gap-0.5 max-[900px]:pb-2")
-		.child(View().class("min-[900px]:hidden min-h-11 flex-row items-center gap-2")
+		// The category claims room for its tile and a few letters, and for
+		// more where a browser's larger text narrows the page. Without that
+		// room, the figure and the menu take a line of their own under it.
+		.child(View().class("min-[900px]:hidden min-h-11 flex-row flex-wrap items-center justify-end gap-x-[8px]")
 			.test_id("plan-phone-row-heading")
-			.child(selector("flex-1 min-w-0", "min-[900px]:hidden", false))
+			.child(selector("flex-1 min-w-[3.5rem] max-[300px]:min-w-[7rem]", "min-[900px]:hidden", false))
+			.child(View().class("max-w-full shrink-0 flex-row items-center gap-[8px]").test_id("plan-phone-figures")
 			.children(settled.then(|| {
 				// A paid bill says so on its one line: nothing is left to
 				// track, so it needs no bar under it.
@@ -1120,8 +1124,8 @@ fn category(
 					.child(Icon::Check.draw("size-4", FUNDED_PEN))
 					.child(Text("Paid").class("text-sm font-bold").class(TEXT_FUNDED_PEN))
 			}))
-			.child(View().class("shrink-0 justify-center pl-1.5").test_id("plan-phone-available").child(category_marker()))
-			.children(menu(false)))
+			.child(View().class("shrink-0 justify-center pl-[6px]").test_id("plan-phone-available").child(category_marker()))
+			.children(menu(false))))
 		.child(View().role(Role::Cell).test_id("plan-cell-name").class(NAME).class("hidden min-[900px]:flex flex-row items-center gap-1.5").child(selector("min-w-0 flex-1", "max-[900px]:hidden", true)).children(menu(true)))
 		.child(progress(row, currency, &columns.progress, mark).class(if settled { "max-[900px]:hidden" } else { "" }))
 		.children(columns.target.as_ref().map(|class| cell(class, row.goal.as_ref().map(|goal| figure(goal.amount_minor, currency)))))
@@ -1324,13 +1328,13 @@ pub(crate) fn table(
 				}
 			})
 			.aria_expanded(!closed)
-			.class("min-h-11 min-w-0 flex-row items-center gap-1.5 min-[900px]:min-h-9")
+			.class("min-h-[44px] min-w-0 flex-row items-center gap-1.5 min-[900px]:min-h-9")
 			.child(
 				if closed { Icon::Right } else { Icon::Down }
 					.draw("size-4", INK_3)
 					.test_id("plan-button-icon"),
 			)
-			.child(calm::one_line(name, Line::Body, "font-bold"))
+			.child(calm::name_line(name, "font-bold"))
 			.on_press(move || {
 				collapsed.update(|groups| {
 					if !groups.remove(&group_id) {
@@ -1344,13 +1348,13 @@ pub(crate) fn table(
 					View()
 						.role(Role::Row)
 						.class(ROW)
-						.class("max-[899px]:gap-2")
+						.class("max-[899px]:relative max-[899px]:flex-wrap max-[899px]:justify-end max-[899px]:gap-x-[8px]")
 						.class(BG_MIST)
 						.child(
 							View()
 								.role(Role::Cell)
 								.class(NAME)
-								.class("flex-row items-center gap-1.5")
+								.class("flex-row items-center gap-1.5 max-[899px]:min-w-[5rem]")
 								.child(toggle.class("flex-1"))
 								.children(make_menu(true).map(|el| el.class(DESKTOP))),
 						)
@@ -1363,8 +1367,21 @@ pub(crate) fn table(
 							cell(&columns.activity, Some(activity_figure(activity, currency)))
 								.class(DESKTOP),
 						)
-						.child(cell(&columns.available, Some(figure(available, currency))))
-						.children(make_menu(false).map(|el| el.class("min-[900px]:hidden"))),
+						.child(
+							// The menu sits beside the figure on whichever line
+							// larger text leaves it.
+							cell(
+								&columns.available,
+								Some(
+									calm::name_line(&budget_amount(available, currency), FIGURES)
+										.class("justify-end pr-1"),
+								),
+							)
+							.class(if has_menu { "max-[899px]:mr-[52px]" } else { "" }),
+						)
+						.children(make_menu(false).map(|el| {
+							el.class("absolute right-[12px] bottom-0 min-[900px]:hidden")
+						})),
 				)
 				.child(calm::rule(Rule::Light));
 		}

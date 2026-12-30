@@ -879,7 +879,7 @@ fn chart(
 		.class("shrink-0 px-1.5")
 		.on_press(move || as_table.set(!tabular));
 		let header = View()
-			.class("flex-row items-center justify-between gap-2")
+			.class("flex-row flex-wrap items-center justify-between gap-x-2")
 			.child(
 				Heading(
 					2,
@@ -890,7 +890,7 @@ fn chart(
 					},
 				)
 				.class(DISPLAY)
-				.class("min-w-0 shrink text-lg min-[600px]:text-xl")
+				.class("min-w-[5.5rem] flex-1 text-lg min-[600px]:text-xl")
 				.class(LEADING),
 			)
 			.child(toggle);
@@ -1023,11 +1023,21 @@ fn figure(
 			Text(note)
 				.aria_hidden(true)
 				.class("text-sm")
+				.class(note_width())
 				.class(crate::theme::TEXT_INK_2)
 		}));
 	// Tall, so the four cards line up even when one note runs to two lines.
 	crate::components::sketch::tall_sticker(hue, 61 + label.len() as i64, content)
 		.test_id("reflect-figure")
+}
+
+/// The width a figure's note has on a native phone while two cards share a
+/// line: half the window less its margins and the gap between the cards, and
+/// less the card's own padding and shadow.
+fn note_width() -> String {
+	navigation::native_width()
+		.filter(|_| navigation::phone_width())
+		.map_or_else(String::new, |width| format!("max-w-[{}px]", (width - 44.0) / 2.0 - 29.0))
 }
 
 fn plain_figure(text: String) -> Element {
@@ -1161,21 +1171,36 @@ fn figures(report: &Report, budget: &Budget, wide: bool) -> Element {
 					.map(|cell| View().class("relative min-w-0 flex-1").child(cell)),
 			)
 	} else {
+		// Two to a line, or one where larger text leaves no room for both
+		// amounts on a phone. No host tells the app how large the text is, so
+		// an unseen copy of the line's longer amount gives both cards their
+		// least width. The note under an amount must not widen its card: the
+		// stylesheet sees to that in a browser, and `note_width` elsewhere.
 		let [first, second, third, fourth] = cells;
+		let line = |left: (Element, &str), right: (Element, &str)| {
+			let longest = if left.1.chars().count() < right.1.chars().count() {
+				right.1
+			} else {
+				left.1
+			};
+			View()
+				.class("w-full flex-row flex-wrap items-stretch gap-3")
+				.children([left.0, right.0].map(|cell| {
+					View()
+						.class("relative min-w-0 shrink grow min-[600px]:basis-0")
+						.child(
+							View()
+								.class("h-0 overflow-hidden px-4")
+								.aria_hidden(true)
+								.child(plain_figure(longest.to_owned())),
+						)
+						.child(cell)
+				}))
+		};
 		View()
 			.class("w-full gap-3")
-			.child(
-				View()
-					.class("w-full flex-row items-stretch gap-3")
-					.child(View().class("relative min-w-0 flex-1").child(first))
-					.child(View().class("relative min-w-0 flex-1").child(second)),
-			)
-			.child(
-				View()
-					.class("w-full flex-row items-stretch gap-3")
-					.child(View().class("relative min-w-0 flex-1").child(third))
-					.child(View().class("relative min-w-0 flex-1").child(fourth)),
-			)
+			.child(line((first, &income_text), (second, &spent_text)))
+			.child(line((third, &kept_text), (fourth, &worth_text)))
 	};
 	View()
 		.role(Role::Group)
@@ -1248,7 +1273,7 @@ fn categories(
 			};
 			let header = View()
 				.class("min-h-11 flex-row flex-wrap items-center justify-between gap-x-4")
-				.child(calm::section_heading(&title))
+				.child(calm::section_heading(&title).class("max-w-full"))
 				.child(
 					Text(if report.period.last == budget.current {
 						format!("{} so far", amount(total, currency))
@@ -1281,6 +1306,13 @@ fn categories(
 			} else {
 				report.categories.split_at(listed)
 			};
+			// A phone's figures may outgrow their columns, and a name with too
+			// little room beside them has the line above to itself.
+			let (figure_width, share_width) = if wide {
+				("w-[6.5rem]", "w-9")
+			} else {
+				("min-w-[104px]", "min-w-[36px]")
+			};
 			let row = |category: &CategorySpend, index: usize| {
 				let open = route.cat.as_deref() == Some(category.key());
 				let figure = amount(category.spent, currency);
@@ -1304,16 +1336,15 @@ fn categories(
 						70 + 2 * index as i64,
 					)
 				});
-				let name = calm::one_line(
-					category.name.clone(),
-					calm::Line::Body,
+				let name = calm::name_line(
+					&category.name,
 					if index == 0 { "font-semibold" } else { "" },
 				)
-				.class(if wide { "w-44 shrink-0" } else { "flex-1" });
+				.class(if wide { "w-44 shrink-0" } else { "min-w-[5rem] flex-1" });
 				let figures = [
-					right("w-[6.5rem]", Text(figure).class(FIGURES).class("text-sm")),
+					right(figure_width, Text(figure).class(FIGURES).class("text-sm")),
 					right(
-						"w-9",
+						share_width,
 						Text(share)
 							.class("text-[0.8125rem]")
 							.class(crate::theme::TEXT_INK_3),
@@ -1340,9 +1371,13 @@ fn categories(
 					row.class("gap-1.5")
 						.child(
 							View()
-								.class("flex-row items-center gap-3")
+								.class("flex-row flex-wrap items-center justify-end gap-x-3")
 								.child(name)
-								.children(figures),
+								.child(
+									View()
+										.class("max-w-full shrink-0 flex-row flex-wrap items-center justify-end gap-x-3")
+										.children(figures),
+								),
 						)
 						.child(bar)
 				};
@@ -1367,7 +1402,7 @@ fn categories(
 							calm::spoken_amount(&amount(others, currency))
 						))
 						.class(
-							"relative min-h-11 flex-row items-center gap-3 rounded-lg px-2 py-1.5",
+							"relative min-h-11 flex-row flex-wrap items-center justify-end gap-x-3 rounded-lg px-2 py-1.5",
 						)
 						.class(crate::theme::HOVER_BG_MIST)
 						.on_press(move || show_all.set(true))
@@ -1377,19 +1412,19 @@ fn categories(
 								.class(if wide {
 									"w-44 shrink-0 text-sm font-semibold"
 								} else {
-									"min-w-0 flex-1 text-sm font-semibold"
+									"min-w-[5rem] flex-1 text-sm font-semibold"
 								})
 								.class(crate::theme::TEXT_BALLPOINT),
 						)
 						.children(wide.then(|| View().class("min-w-[8rem] flex-1")))
 						.child(right(
-							"w-[6.5rem]",
+							figure_width,
 							Text(amount(others, currency))
 								.class(FIGURES)
 								.class("text-sm"),
 						))
 						.child(right(
-							"w-9",
+							share_width,
 							Text(percent(others, total))
 								.class("text-[0.8125rem]")
 								.class(crate::theme::TEXT_INK_3),
@@ -1465,11 +1500,11 @@ fn months_view(report: &Report, budget: &Budget, mode: MonthsView, wide: bool) -
 				calm::spoken(
 					View()
 						.role(Role::ListItem)
-						.class("relative min-h-14 flex-row items-center gap-3 py-2")
+						.class("relative min-h-14 flex-row flex-wrap items-center justify-end gap-x-3 py-2")
 						.child(calm::row_rule(Rule::Light))
 						.child(
 							View()
-								.class("min-w-0 flex-1 gap-0.5")
+								.class("min-w-[7rem] flex-1 gap-0.5")
 								.child(Text(name.clone()).class("text-base").class(if now {
 									"font-bold"
 								} else {
@@ -2409,7 +2444,7 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 						.class("w-full flex-row flex-wrap items-start justify-between gap-2")
 						.child(
 							View()
-								.class("min-w-0 flex-1 gap-0.5")
+								.class("min-w-[7rem] flex-1 gap-0.5")
 								.child(heading)
 								.children(
 									period_label
@@ -2468,7 +2503,9 @@ pub fn Page(route: &Reflect, navigation: &Navigation) -> Element {
 			} else {
 				"min-[1440px]:flex-1"
 			};
-			let figures = crate::services::display::memo((report.id, wide), || figures(report, budget, wide));
+			let figures = crate::services::display::memo((report.id, wide, note_width()), || {
+				figures(report, budget, wide)
+			});
 			let chart = chart(report, budget, as_table, &session, &route.entity_id);
 			let spending = categories(report, budget, route, navigation, show_all);
 			let months = crate::services::display::memo((report.id, wide), || {

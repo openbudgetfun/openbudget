@@ -358,13 +358,13 @@ fn ready_to_assign(plan: &BudgetMonth) -> Element {
 			))
 			.children(finished.map(|line| {
 				View()
-					.class("flex-row items-center gap-1")
+					.class("max-w-full flex-row items-center gap-1")
 					.test_id("every-unit-has-a-job")
 					.child(
 						crate::components::ledger_icons::Icon::Check
-							.draw("size-5", crate::theme::BALLPOINT),
+							.draw("size-5 shrink-0", crate::theme::BALLPOINT),
 					)
-					.child(Text(line).class(BODY).class("text-sm font-bold"))
+					.child(Text(line).class(BODY).class("min-w-0 shrink text-sm font-bold"))
 			})),
 		phrase,
 	)
@@ -2350,6 +2350,33 @@ mod tests {
 		.unwrap();
 		wait_for(&mut tester, shown).await;
 		tester
+	}
+
+	/// Larger text wraps or takes another line on the Plan of `month`.
+	async fn holds_larger_text(page: &str, month: serde_json::Value, shown: &str) {
+		tokio::task::LocalSet::new()
+			.run_until(async move {
+				let mut tester = open_month(month, shown).await;
+				crate::test_api::assert_words_fit(&mut tester, page);
+			})
+			.await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn the_plan_holds_larger_text() {
+		holds_larger_text("Plan", household_month(), "Annual insurance").await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn a_plan_with_every_pound_given_a_job_holds_larger_text() {
+		let mut month = household_month();
+		month["summary"]["readyToAssignMinor"] = 0.into();
+		holds_larger_text("Given a job", month, "Every pound has a job.").await;
+	}
+
+	#[tokio::test(flavor = "current_thread")]
+	async fn the_plan_of_a_first_payday_holds_larger_text() {
+		holds_larger_text("First payday", first_payday_month(), "Your first payday").await;
 	}
 
 	/// The left and right edges of everything drawn inside each node named
