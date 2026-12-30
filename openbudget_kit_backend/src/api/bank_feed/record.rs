@@ -20,7 +20,7 @@ fn trimmed(text: Option<String>) -> Option<String> {
 		.filter(|text| !text.is_empty())
 }
 
-fn midnight(date: NaiveDate) -> Day {
+pub(super) fn midnight(date: NaiveDate) -> Day {
 	date.and_time(chrono::NaiveTime::MIN).and_utc()
 }
 
