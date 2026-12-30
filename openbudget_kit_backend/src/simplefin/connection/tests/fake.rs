@@ -32,12 +32,17 @@ pub(super) struct Payment {
 	pub(super) payee: Option<String>,
 }
 
-/// A payment `ago` days and a few seconds before now, so that it is already
-/// there for a read that begins now.
+/// How far behind this provider's clock is, so that what happens now is
+/// already there for a read that begins now. Its balances are as far behind:
+/// a payment made after one was read is never from before it, also just after
+/// midnight.
+const BEHIND: chrono::Duration = chrono::Duration::seconds(5);
+
+/// A payment `ago` days before now.
 pub(super) fn paid(id: &str, ago: i64, amount: &str, name: &str) -> Payment {
 	Payment {
 		id: id.into(),
-		posted: leptoskit_db::now() - chrono::Duration::days(ago) - chrono::Duration::seconds(5),
+		posted: leptoskit_db::now() - chrono::Duration::days(ago) - BEHIND,
 		amount: amount.into(),
 		name: name.into(),
 		payee: None,
@@ -148,7 +153,7 @@ impl World {
 						sent
 					})
 					.collect();
-				let at = leptoskit_db::now() - chrono::Duration::days(held.age);
+				let at = leptoskit_db::now() - chrono::Duration::days(held.age) - BEHIND;
 				json!({
 					"id": held.id, "conn_id": held.bank, "name": held.name, "currency": held.currency,
 					"balance": held.balance, "balance-date": at.timestamp(), "transactions": payments,

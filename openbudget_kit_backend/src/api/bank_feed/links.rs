@@ -9,6 +9,7 @@ use openbudget_db::Statement;
 use openbudget_db::Value as Sql;
 
 use super::super::budget::household_writes as creators;
+use super::record::midnight;
 use super::*;
 
 impl Intake {
@@ -385,7 +386,14 @@ impl Intake {
 	fn start_from_balance(&self, feed: &mut BankFeed, account: &Account) -> Result<()> {
 		if feed.balance_minor.is_some() && takes_transactions(account) {
 			let at = feed.balance_at.unwrap_or_else(leptoskit_db::now);
-			feed.opens_on = Some(local_day(&self.entity, at)?);
+			let day = local_day(&self.entity, at)?;
+			feed.opens_on = Some(match feed.provider.as_str() {
+				// Monzo dates a payment by London's day, which can still be
+				// the one before the budget's. What is paid until that day
+				// ends is not in this balance, and has to count.
+				MONZO => day.min(midnight(crate::monzo::day_in_london(at))),
+				_ => day,
+			});
 			feed.state = "opening".into();
 		} else {
 			self.start_on(feed, None);

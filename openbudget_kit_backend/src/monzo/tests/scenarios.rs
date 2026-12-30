@@ -896,6 +896,101 @@ pub(super) async fn a_payment_made_during_a_read_is_in_the_balance_or_waits(h: H
 	assert_eq!(h.balance(&account).await, 9_700);
 }
 
+/// An account counts from the day its first balance was true. Were that
+/// later than a payment the balance lacks, midnight could come between the
+/// two, and the payment would be taken for one the balance already had.
+pub(super) async fn a_balance_is_never_newer_than_a_payment_it_lacks(h: Home) {
+	h.monzo.set(|bank| {
+		bank.says(paid("tx_a", 3, 10_000, "Employer"));
+		// The second time Monzo is asked for the pots, it has just said what
+		// the account holds.
+		bank.meanwhile = Some((
+			"/pots",
+			Box::new(|bank| {
+				bank.meanwhile = Some((
+					"/pots",
+					Box::new(|bank| bank.says(paid("tx_b", 0, -200, "Kiosk"))),
+				));
+			}),
+		));
+	});
+	let id = h.link(None).await;
+	let feed = h.feeds().await.remove(0);
+	assert_eq!(feed["balanceMinor"], 10_000);
+	let moment = |at: &Value| at.as_str().unwrap().parse::<Day>().unwrap();
+	let made = h
+		.monzo
+		.set(|bank| moment(&bank.current().transactions.last().unwrap()["created"]));
+	assert!(moment(&feed["balanceAt"]) <= made);
+
+	h.does("bankFeed", "open", json!({"feedId": feed["id"]}))
+		.await;
+	let account = h.feeds().await[0]["accountId"].as_str().unwrap().to_owned();
+	assert_eq!(h.balance(&account).await, 10_000);
+	assert_eq!(h.read(id).await, Read::Done);
+	assert_eq!(h.balance(&account).await, 9_800);
+}
+
+/// Opens a Monzo account in a budget that keeps the days of `zone`, as if all
+/// of this happened around `at`, and pays for something before and after.
+/// Each payment counts once, whichever day it is where.
+async fn pays_around(h: &Home, zone: &str, at: Day) {
+	Entity::update()
+		.filter(|e| e.id.eq(h.entity))
+		.set(|e| e.time_zone, zone.to_owned())
+		.run(&h.state.db)
+		.await
+		.unwrap();
+	let pays = |id: &str, minor: i64, at: Day| {
+		let payment = with(
+			paid(id, 0, minor, "Kiosk"),
+			json!({"created": fake::iso(at)}),
+		);
+		h.monzo.set(|bank| bank.says(payment));
+	};
+	let minutes = chrono::Duration::minutes;
+	pays("tx_pay", 10_000, at - chrono::Duration::days(3));
+	pays("tx_before", -200, at - minutes(10));
+	let id = h.link(None).await;
+	h.was_read_at(at).await;
+	let feed = json!({"feedId": h.feeds().await[0]["id"]});
+	h.does("bankFeed", "open", feed.clone()).await;
+	let account = h.feeds().await[0]["accountId"].as_str().unwrap().to_owned();
+	assert_eq!(h.balance(&account).await, 9_800);
+
+	pays("tx_after", -300, at + minutes(10));
+	assert_eq!(h.read(id).await, Read::Done);
+	assert_eq!(h.feeds().await[0]["balanceMinor"], 9_500);
+	assert_eq!(h.balance(&account).await, 9_500);
+	let check = h.does("bankFeed", "reconcile", feed).await;
+	assert_eq!(check["agrees"], true, "{check}");
+	let entry = h.entry("tx_after").await.unwrap();
+	assert_eq!(
+		entry.date.date_naive(),
+		day_in_london(at),
+		"it is dated as Monzo shows it"
+	);
+}
+
+/// `hour` o'clock yesterday, by UTC.
+fn yesterday_at(hour: u32) -> Day {
+	(leptoskit_db::now() - chrono::Duration::days(1))
+		.date_naive()
+		.and_hms_opt(hour, 0, 0)
+		.unwrap()
+		.and_utc()
+}
+
+/// Two in the morning in Dubai is still the evening before in London.
+pub(super) async fn a_payment_counts_once_where_the_day_is_ahead_of_london(h: Home) {
+	pays_around(&h, "Asia/Dubai", yesterday_at(22)).await;
+}
+
+/// In the evening in New York it is already the next day in London.
+pub(super) async fn a_payment_counts_once_where_the_day_is_behind_london(h: Home) {
+	pays_around(&h, "America/New_York", yesterday_at(2)).await;
+}
+
 pub(super) async fn a_client_that_cannot_stay_connected_is_refused(h: Home) {
 	h.monzo.set(|bank| bank.confidential = false);
 	let started = h.ok("start", h.client()).await;

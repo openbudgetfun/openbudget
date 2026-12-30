@@ -338,18 +338,19 @@ impl One<'_> {
 		};
 		// The balance is read on both sides of the list. When it did not
 		// move, it includes what was listed and nothing else.
-		let mut steady = false;
+		let mut steady_at = None;
 		for _ in 0..ROUNDS {
 			self.list(&feed, &mut reach).await?;
+			let asked = leptoskit_db::now();
 			let again = self.holding().await?;
-			steady = again == holding;
+			steady_at = (again == holding).then_some(asked);
 			holding = again;
-			if steady {
+			if steady_at.is_some() {
 				break;
 			}
 			reach.from -= chrono::Duration::minutes(1);
 		}
-		self.settle(&holding, steady, reach.whole.then_some(began))
+		self.settle(&holding, steady_at, reach.whole.then_some(began))
 			.await?;
 		Ok(reach.whole)
 	}
@@ -403,8 +404,10 @@ impl One<'_> {
 	}
 
 	/// The account as Monzo has it, with a balance when that is known to
-	/// include exactly what was listed.
-	fn seen(&self, holding: &Holding, steady: bool) -> BankAccount {
+	/// include exactly what was listed. That is since `steady_at`, the moment
+	/// before Monzo was asked for it, so a payment it does not include is
+	/// never from before it.
+	fn seen(&self, holding: &Holding, steady_at: Option<Day>) -> BankAccount {
 		BankAccount {
 			external_id: self.account.id.clone(),
 			name: self.name.into(),
@@ -413,15 +416,15 @@ impl One<'_> {
 			institution: self.bank,
 			// Money put in a pot is still the person's, and moving it there
 			// is not spending, so pots are part of the balance.
-			balance: steady.then(|| (holding.available + holding.pots, leptoskit_db::now())),
-			aside_minor: steady.then_some(holding.pots),
+			balance: steady_at.map(|at| (holding.available + holding.pots, at)),
+			aside_minor: steady_at.map(|_| holding.pots),
 		}
 	}
 
 	async fn feed(&mut self, holding: &Holding) -> Step<BankFeed> {
 		let mut intake = begin(self.state, self.held).await?;
 		let (feed, _) = intake
-			.bank_account(&self.link(), &self.seen(holding, false))
+			.bank_account(&self.link(), &self.seen(holding, None))
 			.await?;
 		intake.finish(self.state).await?;
 		Ok(feed)
@@ -542,11 +545,16 @@ impl One<'_> {
 
 	/// Brings the person's account up to date with everything saved, which
 	/// is all Monzo had at `read_to`.
-	async fn settle(&mut self, holding: &Holding, steady: bool, read_to: Option<Day>) -> Step<()> {
+	async fn settle(
+		&mut self,
+		holding: &Holding,
+		steady_at: Option<Day>,
+		read_to: Option<Day>,
+	) -> Step<()> {
 		for settling in [true, false] {
 			let mut intake = begin(self.state, self.held).await?;
 			let (mut feed, _) = intake
-				.bank_account(&self.link(), &self.seen(holding, steady))
+				.bank_account(&self.link(), &self.seen(holding, steady_at))
 				.await?;
 			feed.read_to = feed.read_to.max(read_to);
 			feed.save(intake.tx()).await?;
@@ -659,7 +667,7 @@ impl Said {
 }
 
 /// The day it was where Monzo's customers bank, as its app shows it.
-fn day_in_london(at: Day) -> chrono::NaiveDate {
+pub(crate) fn day_in_london(at: Day) -> chrono::NaiveDate {
 	jiff::Timestamp::from_second(at.timestamp())
 		.and_then(|at| at.in_tz("Europe/London"))
 		.ok()
