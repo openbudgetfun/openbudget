@@ -24,7 +24,10 @@ fn item(id: &str, topic: &str, budget: Option<&str>, about: Option<&str>, read: 
 }
 
 fn answer(items: Vec<Value>) -> Value {
-	let unread = items.iter().filter(|item| item["read"] == json!(false)).count();
+	let unread = items
+		.iter()
+		.filter(|item| item["read"] == json!(false))
+		.count();
 	json!({"items": items, "unread": unread})
 }
 
@@ -35,7 +38,9 @@ fn row(name: &str) -> Finder {
 async fn opened(items: Vec<Value>) -> (Fixture, WidgetTester, Navigation) {
 	let mut api = Fixture::new().await;
 	let (tester, navigation) = mount(api.session.clone(), Inbox::default());
-	api.expect("notification/list", TOKEN, json!({})).await.reply(answer(items));
+	api.expect("notification/list", TOKEN, json!({}))
+		.await
+		.reply(answer(items));
 	(api, tester, navigation)
 }
 
@@ -54,7 +59,10 @@ async fn the_inbox_says_what_is_new_and_a_press_reads_and_opens_it() {
 			wait_for(&mut tester, "1 new notification").await;
 			tester.find(&row(BILL)).unwrap();
 			tester.find(&row(FINE)).unwrap();
-			assert_eq!(tester.find_all(&Finder::test_id("notification-new")).len(), 1);
+			assert_eq!(
+				tester.find_all(&Finder::test_id("notification-new")).len(),
+				1
+			);
 			guard(&mut tester, "inbox");
 			assert_accessible(&tester, "inbox");
 			assert_words_fit(&mut tester, "inbox");
@@ -67,7 +75,9 @@ async fn the_inbox_says_what_is_new_and_a_press_reads_and_opens_it() {
 			}
 			.into();
 			assert_eq!(navigation.current(), route);
-			api.expect("notification/markRead", TOKEN, json!({"id": "n2"})).await.reply(json!(0));
+			api.expect("notification/markRead", TOKEN, json!({"id": "n2"}))
+				.await
+				.reply(json!(0));
 			assert_eq!(api.session.slot::<Unread>().get(), 0);
 		})
 		.await;
@@ -80,20 +90,47 @@ fn each_notification_opens_the_screen_it_is_about() {
 		opens(&item).map(|route| route.href().as_str().to_owned())
 	};
 	for (topic, with, without) in [
-		("billDue", "/budgets/home/more/recurring?id=x", "/budgets/home/more/recurring"),
-		("fineDeadline", "/budgets/home/more/fines", "/budgets/home/more/fines"),
-		("overBudget", "/budgets/home/plan?cat=x", "/budgets/home/plan"),
+		(
+			"billDue",
+			"/budgets/home/more/recurring?id=x",
+			"/budgets/home/more/recurring",
+		),
+		(
+			"fineDeadline",
+			"/budgets/home/more/fines",
+			"/budgets/home/more/fines",
+		),
+		(
+			"overBudget",
+			"/budgets/home/plan?cat=x",
+			"/budgets/home/plan",
+		),
 		("toSort", "/budgets/home/post", "/budgets/home/post"),
-		("bankStopped", "/budgets/home/accounts", "/budgets/home/accounts"),
+		(
+			"bankStopped",
+			"/budgets/home/accounts",
+			"/budgets/home/accounts",
+		),
 		("joined", "/budgets/home/more", "/budgets/home/more"),
 		("invited", "/budgets/home/plan", "/budgets/home/plan"),
 		("weeklyReview", "/budgets/home/plan", "/budgets/home/plan"),
 		("somethingLater", "/budgets/home/plan", "/budgets/home/plan"),
 	] {
-		assert_eq!(leads(topic, Some("home"), Some("x")).as_deref(), Some(with), "{topic}");
-		assert_eq!(leads(topic, Some("home"), None).as_deref(), Some(without), "{topic}, gone");
+		assert_eq!(
+			leads(topic, Some("home"), Some("x")).as_deref(),
+			Some(with),
+			"{topic}"
+		);
+		assert_eq!(
+			leads(topic, Some("home"), None).as_deref(),
+			Some(without),
+			"{topic}, gone"
+		);
 	}
-	assert_eq!(leads("invited", None, Some("i")).as_deref(), Some("/join?id=i"));
+	assert_eq!(
+		leads("invited", None, Some("i")).as_deref(),
+		Some("/join?id=i")
+	);
 	assert_eq!(leads("invited", None, None), None);
 }
 
@@ -128,15 +165,23 @@ async fn one_or_all_can_be_marked_and_a_failure_is_said() {
 			press(&mut tester, &tick).await;
 			wait_for(&mut tester, "2 new notifications").await;
 			absent(&tester, &tick);
-			api.expect("notification/markRead", TOKEN, json!({"id": "n2"})).await.reply(json!(2));
-			assert_eq!(navigation.current(), Inbox::default().into(), "marking opens nothing");
+			api.expect("notification/markRead", TOKEN, json!({"id": "n2"}))
+				.await
+				.reply(json!(2));
+			assert_eq!(
+				navigation.current(),
+				Inbox::default().into(),
+				"marking opens nothing"
+			);
 
 			press(&mut tester, &button("Mark all as read")).await;
 			absent(&tester, &Finder::test_id("notification-new"));
 			api.expect("notification/markAllRead", TOKEN, json!({"id": "n3"}))
 				.await
 				.fail(503, json!({}));
-			api.expect("notification/list", TOKEN, json!({})).await.reply(answer(items));
+			api.expect("notification/list", TOKEN, json!({}))
+				.await
+				.reply(answer(items));
 			wait_for(&mut tester, En.inbox_mark_failed()).await;
 			wait_for(&mut tester, "3 new notifications").await;
 		})
@@ -152,14 +197,19 @@ async fn an_empty_inbox_and_one_that_cannot_be_read_say_so() {
 			guard(&mut tester, "empty inbox");
 			assert_accessible(&tester, "empty inbox");
 			press(&mut tester, &link(En.inbox_choose())).await;
-			assert_eq!(navigation.current().href().as_str(), "/notifications?view=choices");
+			assert_eq!(
+				navigation.current().href().as_str(),
+				"/notifications?view=choices"
+			);
 
 			let mut api = Fixture::new().await;
 			let (mut tester, _) = mount(api.session.clone(), Inbox::default());
 			api.next().await.fail(503, json!({}));
 			wait_for(&mut tester, En.inbox_load_failed()).await;
 			press(&mut tester, &button("Retry")).await;
-			api.expect("notification/list", TOKEN, json!({})).await.reply(answer(vec![]));
+			api.expect("notification/list", TOKEN, json!({}))
+				.await
+				.reply(answer(vec![]));
 			wait_for(&mut tester, "Nothing new").await;
 		})
 		.await;
@@ -189,9 +239,13 @@ async fn each_kind_has_a_switch_that_is_saved_or_goes_back() {
 			let mut api = Fixture::new().await;
 			let (mut tester, _) = mount(
 				api.session.clone(),
-				Inbox { view: Some(CHOICES.into()) },
+				Inbox {
+					view: Some(CHOICES.into()),
+				},
 			);
-			api.expect("notification/getChoices", TOKEN, json!({})).await.reply(choices(false));
+			api.expect("notification/getChoices", TOKEN, json!({}))
+				.await
+				.reply(choices(false));
 			let weekly = Finder::aria_role(Role::Switch, "Weekly review");
 			wait_for_widget(&mut tester, &weekly).await;
 			for (name, on) in [
@@ -204,7 +258,10 @@ async fn each_kind_has_a_switch_that_is_saved_or_goes_back() {
 			] {
 				assert_eq!(is_on(&tester, name), on, "{name}");
 			}
-			assert!(tester.describe().contains(En.tell_where()), "says nothing is sent yet");
+			assert!(
+				tester.describe().contains(En.tell_where()),
+				"says nothing is sent yet"
+			);
 			guard(&mut tester, "notification choices");
 			assert_accessible(&tester, "notification choices");
 			assert_words_fit(&mut tester, "notification choices");
@@ -222,9 +279,13 @@ async fn each_kind_has_a_switch_that_is_saved_or_goes_back() {
 
 			let sharing = Finder::aria_role(Role::Switch, "Sharing");
 			press(&mut tester, &sharing).await;
-			api.expect("notification/setChoice", TOKEN, json!({"kind": "sharing", "on": false}))
-				.await
-				.fail(503, json!({}));
+			api.expect(
+				"notification/setChoice",
+				TOKEN,
+				json!({"kind": "sharing", "on": false}),
+			)
+			.await
+			.fail(503, json!({}));
 			wait_for(&mut tester, En.tell_save_failed()).await;
 			assert!(is_on(&tester, "Sharing"));
 			assert!(is_on(&tester, "Weekly review"));
@@ -282,18 +343,33 @@ async fn someone_with_no_budget_is_shown_what_waits_before_setup() {
 				if waiting == 1 {
 					let bell = link("Notifications, 1 new");
 					wait_for_widget(&mut tester, &bell).await;
-					wait_for(&mut tester, "No budgets yet.").await;
+					wait_for(
+						&mut tester,
+						"No budgets yet. Start one and give your money a job.",
+					)
+					.await;
 					press(&mut tester, &bell).await;
 					assert_eq!(navigation.current(), Inbox::default().into());
 				} else {
 					for _ in 0..50 {
 						tester.pump();
-						if navigation.current().href().as_str().starts_with("/entities/create") {
+						if navigation
+							.current()
+							.href()
+							.as_str()
+							.starts_with("/entities/create")
+						{
 							break;
 						}
 						tokio::time::sleep(std::time::Duration::from_millis(20)).await;
 					}
-					assert!(navigation.current().href().as_str().starts_with("/entities/create"));
+					assert!(
+						navigation
+							.current()
+							.href()
+							.as_str()
+							.starts_with("/entities/create")
+					);
 				}
 			}
 			crate::services::unread::COUNTS.set(false);

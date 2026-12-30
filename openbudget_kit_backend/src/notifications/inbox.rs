@@ -65,24 +65,34 @@ pub(super) async fn read(state: &BackendState, user: User) -> Result<Notificatio
 			let budget = budgets.get(&row.entity_id);
 			let may = match (budget, topic) {
 				(Some(budget), _) if budget.owner_id == user => true,
-				(Some(_), _) => roles
-					.get(&row.entity_id)
-					.is_some_and(|role| needs(topic).granted_to_member(role)),
-				(None, Topic::Invited) => row.subject_id.is_some_and(|id| open.contains(&Id::from_uuid(id))),
+				(Some(_), _) => {
+					roles
+						.get(&row.entity_id)
+						.is_some_and(|role| needs(topic).granted_to_member(role))
+				}
+				(None, Topic::Invited) => {
+					row.subject_id
+						.is_some_and(|id| open.contains(&Id::from_uuid(id)))
+				}
 				(None, _) => false,
 			};
-			may.then(|| Item {
-				id: row.id.to_string(),
-				topic,
-				// An invitation opens by its own id until it is accepted.
-				entity_id: budget.map(|budget| budget.id.to_string()),
-				entity_name: budget.map(|budget| budget.name.clone()),
-				subject_id: row
-					.subject_id
-					.filter(|id| !matches!(topic, Topic::BillDue | Topic::OverBudget) || here.contains(id))
-					.map(|id| id.to_string()),
-				created_at: row.created_at.to_rfc3339(),
-				read: row.read_at.is_some(),
+			may.then(|| {
+				Item {
+					id: row.id.to_string(),
+					topic,
+					// An invitation opens by its own id until it is accepted.
+					entity_id: budget.map(|budget| budget.id.to_string()),
+					entity_name: budget.map(|budget| budget.name.clone()),
+					subject_id: row
+						.subject_id
+						.filter(|id| {
+							!matches!(topic, Topic::BillDue | Topic::OverBudget)
+								|| here.contains(id)
+						})
+						.map(|id| id.to_string()),
+					created_at: row.created_at.to_rfc3339(),
+					read: row.read_at.is_some(),
+				}
 			})
 		})
 		.collect();
@@ -105,13 +115,19 @@ async fn still_here(db: &impl Read, rows: &[Notification]) -> Result<HashSet<Uui
 	let bills = about(Topic::BillDue);
 	if !bills.is_empty() {
 		let bills: Vec<_> = bills.into_iter().map(Id::from_uuid).collect();
-		let found = RecurringTransaction::query().filter(|r| r.id.in_list(bills)).all(db).await?;
+		let found = RecurringTransaction::query()
+			.filter(|r| r.id.in_list(bills))
+			.all(db)
+			.await?;
 		here.extend(found.into_iter().map(|bill| bill.id.uuid()));
 	}
 	let envelopes = about(Topic::OverBudget);
 	if !envelopes.is_empty() {
 		let envelopes: Vec<_> = envelopes.into_iter().map(Id::from_uuid).collect();
-		let found = Envelope::query().filter(|e| e.id.in_list(envelopes)).all(db).await?;
+		let found = Envelope::query()
+			.filter(|e| e.id.in_list(envelopes))
+			.all(db)
+			.await?;
 		here.extend(found.into_iter().map(|envelope| envelope.id.uuid()));
 	}
 	Ok(here)
@@ -155,7 +171,10 @@ pub(crate) async fn answered(tx: &Tx, user: User, invite: Id<EntityInvite>) -> R
 	let topic = Topic::Invited.as_str().to_owned();
 	Notification::update()
 		.filter(|n| {
-			n.user_id.eq(user) & n.topic.eq(topic) & n.subject_id.eq(invite.uuid()) & n.read_at.is_null()
+			n.user_id.eq(user)
+				& n.topic.eq(topic)
+				& n.subject_id.eq(invite.uuid())
+				& n.read_at.is_null()
 		})
 		.set(|n| n.read_at, Some(leptoskit_db::now()))
 		.run(tx)

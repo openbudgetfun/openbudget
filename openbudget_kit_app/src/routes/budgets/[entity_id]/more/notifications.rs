@@ -24,5 +24,9 @@ impl Notifications {
 
 #[component]
 pub fn Page(route: &Notifications, navigation: &Navigation) -> Element {
-	notifications::page(navigation, Some(route.entity_id.clone()), route.view.as_deref())
+	notifications::page(
+		navigation,
+		Some(route.entity_id.clone()),
+		route.view.as_deref(),
+	)
 }

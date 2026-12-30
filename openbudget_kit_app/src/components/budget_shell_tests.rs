@@ -526,6 +526,7 @@ fn every_layout_opens_with_the_logo() {
 #[test]
 fn a_page_header_takes_the_hairline_over_its_own_scroll_region() {
 	let (session, navigation, entity, accounts) = fixture();
+	session.slot::<crate::services::unread::Unread>().set(12);
 	let owner = leptoskit::reactive::Owner::new();
 	let state = owner.with(leptoskit::remember::ScreenState::new);
 	let mut tester = WidgetTester::new(
@@ -689,7 +690,7 @@ fn the_phone_bars_hold_larger_text() {
 					let names = |bar: &[Control]| bar.iter().map(|control| control.name.clone()).collect::<Vec<_>>();
 					assert_eq!(
 						names(&header),
-						[format!("Switch budget: {BUDGET}").as_str(), toggle, "Budget options"],
+						[format!("Switch budget: {BUDGET}").as_str(), toggle, "Notifications, 12 new"],
 						"{case}"
 					);
 					assert_eq!(names(&bar), tabs, "{case}");

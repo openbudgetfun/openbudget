@@ -85,8 +85,8 @@ impl Screen {
 		tasks::spawn(async move {
 			let result = screen
 				.session
-				.request(|client, token| async move {
-					client.set_notification_choice(&token, kind, on).await
+				.request(|client, token| {
+					async move { client.set_notification_choice(&token, kind, on).await }
 				})
 				.await;
 			if result.is_err() && screen.choices.try_get_untracked().is_some() {
@@ -110,12 +110,14 @@ pub(super) fn page(session: &Session, place: &Place) -> Element {
 		true
 	});
 	let body = match screen.choices.get() {
-		Choices::Pending => ledger_layout::sketch(
-			"choices",
-			En.tell_loading(),
-			En.tell_loading(),
-			ledger_layout::sketch_rows(6),
-		),
+		Choices::Pending => {
+			ledger_layout::sketch(
+				"choices",
+				En.tell_loading(),
+				En.tell_loading(),
+				ledger_layout::sketch_rows(6),
+			)
+		}
 		Choices::Failed => {
 			let screen = screen.clone();
 			calm::error_retry(En.tell_load_failed(), move || {

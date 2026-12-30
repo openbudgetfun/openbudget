@@ -333,7 +333,7 @@ pub(crate) fn page(
 		// The page's two controls sit together at the right edge.
 		.child(
 			View()
-				.class("w-full flex-row items-center justify-between gap-6 md:w-auto md:justify-end")
+				.class("w-full flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2 md:w-auto md:gap-6 md:justify-end")
 				.child(crate::services::display::toggle())
 				.child(inbox_link(&session, navigation))
 				.child(new_budget.class("md:w-auto")),

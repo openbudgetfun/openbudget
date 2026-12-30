@@ -149,7 +149,8 @@ pub struct NotificationInbox {
 impl Client {
 	/// What the person was told and may still know.
 	pub async fn notifications(&self, token: &str) -> Result<NotificationInbox, Error> {
-		self.call("notification", "list", &json!({}), Some(token)).await
+		self.call("notification", "list", &json!({}), Some(token))
+			.await
 	}
 
 	/// How many notifications are unread.

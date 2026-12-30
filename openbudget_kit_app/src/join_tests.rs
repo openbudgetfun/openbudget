@@ -127,7 +127,13 @@ async fn a_link_without_an_invite_says_so() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::new().await;
-			let (mut tester, _) = mount(api.session.clone(), Join { invite: None, id: None });
+			let (mut tester, _) = mount(
+				api.session.clone(),
+				Join {
+					invite: None,
+					id: None,
+				},
+			);
 			wait_for(&mut tester, STALE).await;
 			api.quiet().await;
 		})
@@ -140,9 +146,11 @@ async fn a_link_without_an_invite_says_so() {
 async fn an_invitation_from_a_notification_opens_by_its_id() {
 	LocalSet::new()
 		.run_until(async {
-			let by_id = || Join {
-				invite: None,
-				id: Some("invite-1".into()),
+			let by_id = || {
+				Join {
+					invite: None,
+					id: Some("invite-1".into()),
+				}
 			};
 			let body = || json!({"inviteId": "invite-1"});
 			let mut api = Fixture::new().await;
@@ -150,19 +158,32 @@ async fn an_invitation_from_a_notification_opens_by_its_id() {
 			navigation.navigate(by_id());
 			tester.pump();
 			let first = api.next().await;
-			let asked = if first.path == "notification/list" { api.next().await } else { first };
-			assert_eq!((asked.path.as_str(), &asked.body), ("member/previewInvite", &body()));
+			let asked = if first.path == "notification/list" {
+				api.next().await
+			} else {
+				first
+			};
+			assert_eq!(
+				(asked.path.as_str(), &asked.body),
+				("member/previewInvite", &body())
+			);
 			asked.reply(preview(false));
 			wait_for(&mut tester, "Ada invited you to Household").await;
 			press(&mut tester, &button("Not now")).await;
-			assert_eq!(navigation.current(), Inbox::default().into(), "back where it was opened");
+			assert_eq!(
+				navigation.current(),
+				Inbox::default().into(),
+				"back where it was opened"
+			);
 
 			let mut api = Fixture::new().await;
 			let (mut tester, navigation) = mount(api.session.clone(), by_id());
 			api.next().await.reply(preview(false));
 			wait_for(&mut tester, "Ada invited you to Household").await;
 			press(&mut tester, &button("Join")).await;
-			api.expect("member/acceptInvite", Some("test-token"), body()).await.reply(household());
+			api.expect("member/acceptInvite", Some("test-token"), body())
+				.await
+				.reply(household());
 			for _ in 0..50 {
 				tester.pump();
 				if navigation.current() == Plan::new("home").into() {

@@ -17,7 +17,11 @@ fn seen(answer: &Json) -> Vec<String> {
 		.unwrap()
 		.iter()
 		.map(|item| {
-			let mark = if item["read"] == json!(false) { "*" } else { "" };
+			let mark = if item["read"] == json!(false) {
+				"*"
+			} else {
+				""
+			};
 			format!("{}{mark}", item["topic"].as_str().unwrap())
 		})
 		.collect()
@@ -42,30 +46,71 @@ async fn the_inbox_holds_ids_and_is_marked_read_one_by_one_and_all_at_once() {
 
 	let inbox = list(&state, &ada).await;
 	assert_eq!(inbox["unread"], 3);
-	let bill = &inbox["items"].as_array().unwrap().iter().find(|i| i["topic"] == "billDue").unwrap().clone();
-	let mut keys: Vec<_> = bill.as_object().unwrap().keys().map(String::as_str).collect();
+	let bill = &inbox["items"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.find(|i| i["topic"] == "billDue")
+		.unwrap()
+		.clone();
+	let mut keys: Vec<_> = bill
+		.as_object()
+		.unwrap()
+		.keys()
+		.map(String::as_str)
+		.collect();
 	keys.sort_unstable();
-	assert_eq!(keys, ["createdAt", "entityId", "entityName", "id", "read", "subjectId", "topic"]);
+	assert_eq!(
+		keys,
+		[
+			"createdAt",
+			"entityId",
+			"entityName",
+			"id",
+			"read",
+			"subjectId",
+			"topic"
+		]
+	);
 	assert_eq!(bill["entityId"], home.id.to_string());
 	let words = inbox.to_string().replace(&home.name, "");
-	assert!(!words.contains("Synthetic"), "only the budget is named: {inbox}");
-	assert_eq!(list(&state, &bola).await["items"], json!([]), "it is hers alone");
+	assert!(
+		!words.contains("Synthetic"),
+		"only the budget is named: {inbox}"
+	);
+	assert_eq!(
+		list(&state, &bola).await["items"],
+		json!([]),
+		"it is hers alone"
+	);
 
 	// Someone else's mark does nothing, and says nothing.
 	let args = json!({"id": bill["id"]});
-	assert_eq!(support::ok(&state, &bola, "/notification/markRead", args.clone()).await, 0);
-	assert_eq!(support::ok(&state, &bola, "/notification/markAllRead", args.clone()).await, 0);
+	assert_eq!(
+		support::ok(&state, &bola, "/notification/markRead", args.clone()).await,
+		0
+	);
+	assert_eq!(
+		support::ok(&state, &bola, "/notification/markAllRead", args.clone()).await,
+		0
+	);
 	assert_eq!(list(&state, &ada).await["unread"], 3);
 
 	for _ in 0..2 {
-		assert_eq!(support::ok(&state, &ada, "/notification/markRead", args.clone()).await, 2);
+		assert_eq!(
+			support::ok(&state, &ada, "/notification/markRead", args.clone()).await,
+			2
+		);
 	}
 	// Told after the list was read: marking all of the list leaves it.
 	let newest = json!({"id": list(&state, &ada).await["items"][0]["id"]});
 	let bank = account(&state, &home, "GBP").await;
 	super::bill(&state, &bank, "monthly", "2027-03-14").await;
 	sweep(&state, "2027-03-11T09:00:00Z").await;
-	assert_eq!(support::ok(&state, &ada, "/notification/markAllRead", newest).await, 1);
+	assert_eq!(
+		support::ok(&state, &ada, "/notification/markAllRead", newest).await,
+		1
+	);
 	let after = seen(&list(&state, &ada).await);
 	assert_eq!(after[0], "billDue*");
 	assert_eq!(after.iter().filter(|topic| topic.ends_with('*')).count(), 1);
@@ -85,11 +130,21 @@ async fn a_row_outlives_the_bill_or_envelope_it_is_about() {
 	let rent = bill(&state, &set.account, "monthly", "2027-03-13").await;
 	let food = set.add(&state).await;
 	let now = at("2027-03-10T09:00:00Z");
-	let over = Event::OverBudget { envelope: food.id, month: 202_703 };
-	tell(&state, home.id, over, For::Everyone, now).await.unwrap();
+	let over = Event::OverBudget {
+		envelope: food.id,
+		month: 202_703,
+	};
+	tell(&state, home.id, over, For::Everyone, now)
+		.await
+		.unwrap();
 	sweep(&state, "2027-03-10T09:00:00Z").await;
 	let about = |inbox: &Json| -> Vec<Json> {
-		inbox["items"].as_array().unwrap().iter().map(|item| item["subjectId"].clone()).collect()
+		inbox["items"]
+			.as_array()
+			.unwrap()
+			.iter()
+			.map(|item| item["subjectId"].clone())
+			.collect()
 	};
 	let mut ids = about(&list(&state, &ada).await);
 	ids.sort_by_key(ToString::to_string);
@@ -129,7 +184,11 @@ async fn someone_removed_or_given_a_smaller_role_sees_only_what_they_may() {
 	assert_eq!(seen(&inbox), ["billDue*"]);
 	assert_eq!(inbox["items"][0]["entityId"], theirs.id.to_string());
 	assert!(!inbox.to_string().contains(&home.id.to_string()));
-	assert_eq!(list(&state, &ada).await["unread"], 3, "the owner keeps theirs");
+	assert_eq!(
+		list(&state, &ada).await["unread"],
+		3,
+		"the owner keeps theirs"
+	);
 }
 
 #[tokio::test]
@@ -138,9 +197,21 @@ async fn an_archived_budgets_rows_wait_until_it_is_back() {
 	let (owner, ada) = support::person(&state, "ada@example.com").await;
 	let home = budget(&state, owner, "Europe/London", 0).await;
 	tell_all(&state, &home, owner).await;
-	support::ok(&state, &ada, "/entity/archive", json!({"entityId": home.id})).await;
+	support::ok(
+		&state,
+		&ada,
+		"/entity/archive",
+		json!({"entityId": home.id}),
+	)
+	.await;
 	assert_eq!(list(&state, &ada).await, json!({"items": [], "unread": 0}));
-	support::ok(&state, &ada, "/entity/unarchive", json!({"entityId": home.id})).await;
+	support::ok(
+		&state,
+		&ada,
+		"/entity/unarchive",
+		json!({"entityId": home.id}),
+	)
+	.await;
 	assert_eq!(list(&state, &ada).await["unread"], 3);
 }
 
@@ -161,7 +232,13 @@ impl Sharing {
 		let (owner, ada) = support::person(&state, "ada@example.com").await;
 		let (guest, bola) = support::person(&state, "bola@example.com").await;
 		let home = budget(&state, owner, "Europe/London", 0).await;
-		Self { state, home, ada, guest, bola }
+		Self {
+			state,
+			home,
+			ada,
+			guest,
+			bola,
+		}
 	}
 
 	/// The id of an invitation sent to `email`.
@@ -183,11 +260,18 @@ impl Sharing {
 		}
 		let args = json!({"entityId": self.home.id});
 		let people = support::ok(&self.state, &self.ada, "/member/list", args).await;
-		assert!(!people.to_string().contains(&self.guest.to_string()), "{why}: {people}");
+		assert!(
+			!people.to_string().contains(&self.guest.to_string()),
+			"{why}: {people}"
+		);
 	}
 
 	async fn change(&self, sql: &str, args: Vec<Value>) {
-		self.state.db.execute(numbered(&self.state.db, sql, args)).await.unwrap();
+		self.state
+			.db
+			.execute(numbered(&self.state.db, sql, args))
+			.await
+			.unwrap();
 	}
 }
 
@@ -215,7 +299,14 @@ async fn an_invitation_opens_by_its_id_for_the_person_it_was_sent_to() {
 	assert_eq!(inbox["items"][0]["entityId"], s.home.id.to_string());
 	assert_eq!(seen(&list(&s.state, &s.ada).await), ["joined*"]);
 	for path in BY_ID {
-		assert_eq!(support::call(&s.state, &s.bola, path, args.clone()).await.0.as_u16(), 404, "used");
+		assert_eq!(
+			support::call(&s.state, &s.bola, path, args.clone())
+				.await
+				.0
+				.as_u16(),
+			404,
+			"used"
+		);
 	}
 
 	let args = json!({"entityId": s.home.id, "userId": s.guest});
@@ -232,14 +323,27 @@ async fn an_invitation_that_is_over_is_refused_by_id_and_leaves_the_inbox() {
 		let row = Value::Uuid(id.as_str().unwrap().parse().unwrap());
 		match how {
 			"revoked" => {
-				support::ok(&s.state, &s.ada, "/member/revokeInvite", json!({"inviteId": id})).await;
+				support::ok(
+					&s.state,
+					&s.ada,
+					"/member/revokeInvite",
+					json!({"inviteId": id}),
+				)
+				.await;
 			}
 			"expired" => {
 				let sql = "UPDATE entity_invite SET expires_at = $1 WHERE id = $2";
-				s.change(sql, vec![Value::Timestamp(day("2026-01-01")), row]).await;
+				s.change(sql, vec![Value::Timestamp(day("2026-01-01")), row])
+					.await;
 			}
 			"archived" => {
-				support::ok(&s.state, &s.ada, "/entity/archive", json!({"entityId": s.home.id})).await;
+				support::ok(
+					&s.state,
+					&s.ada,
+					"/entity/archive",
+					json!({"entityId": s.home.id}),
+				)
+				.await;
 			}
 			_ => {
 				leptoskit_auth::EmailAddress::update()
@@ -251,7 +355,11 @@ async fn an_invitation_that_is_over_is_refused_by_id_and_leaves_the_inbox() {
 			}
 		}
 		s.refused(&s.bola, &id, how).await;
-		assert_eq!(list(&s.state, &s.bola).await, json!({"items": [], "unread": 0}), "{how}");
+		assert_eq!(
+			list(&s.state, &s.bola).await,
+			json!({"items": [], "unread": 0}),
+			"{how}"
+		);
 	}
 }
 
@@ -276,13 +384,27 @@ async fn the_last_seat_is_counted_again_when_an_invitation_is_opened_by_id() {
 	for seat in 0..49 {
 		let account = Uuid::now_v7();
 		let sql = "INSERT INTO auth_accounts (id, created_at) VALUES ($1, $2)";
-		s.change(sql, vec![Value::Uuid(account), Value::Timestamp(earlier())]).await;
+		s.change(sql, vec![Value::Uuid(account), Value::Timestamp(earlier())])
+			.await;
 		let role = if seat % 2 == 0 { "viewer" } else { "editor" };
 		share(&s.state, &s.home, Id::from_uuid(account), role).await;
 	}
 	let (status, body) = support::call(&s.state, &s.bola, BY_ID[1], json!({"inviteId": id})).await;
-	let unknown = support::call(&s.state, &s.bola, BY_ID[1], json!({"inviteId": Uuid::now_v7()})).await;
+	let unknown = support::call(
+		&s.state,
+		&s.bola,
+		BY_ID[1],
+		json!({"inviteId": Uuid::now_v7()}),
+	)
+	.await;
 	assert_eq!((status, body), unknown);
 	let args = json!({"entityId": s.home.id});
-	assert_eq!(support::ok(&s.state, &s.ada, "/member/list", args).await.as_array().unwrap().len(), 50);
+	assert_eq!(
+		support::ok(&s.state, &s.ada, "/member/list", args)
+			.await
+			.as_array()
+			.unwrap()
+			.len(),
+		50
+	);
 }

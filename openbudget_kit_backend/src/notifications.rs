@@ -109,16 +109,27 @@ pub(crate) async fn dispatch(
 			choices::set(&state.db, user, change.kind, change.on).await?;
 		}
 		"list" => return Ok(encode_response(format, &inbox::read(state, user).await?)),
-		"getUnread" => return Ok(encode_response(format, &inbox::read(state, user).await?.unread)),
+		"getUnread" => {
+			return Ok(encode_response(
+				format,
+				&inbox::read(state, user).await?.unread,
+			));
+		}
 		"markRead" => {
 			let row: Row = arguments(headers, body, "id is required.")?;
 			inbox::mark(&state.db, user, row.id).await?;
-			return Ok(encode_response(format, &inbox::read(state, user).await?.unread));
+			return Ok(encode_response(
+				format,
+				&inbox::read(state, user).await?.unread,
+			));
 		}
 		"markAllRead" => {
 			let newest: Row = arguments(headers, body, "id is required.")?;
 			inbox::mark_through(&state.db, user, newest.id).await?;
-			return Ok(encode_response(format, &inbox::read(state, user).await?.unread));
+			return Ok(encode_response(
+				format,
+				&inbox::read(state, user).await?.unread,
+			));
 		}
 		_ => {
 			return Err(ApiError::not_found(format!(

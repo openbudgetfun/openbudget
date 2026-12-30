@@ -471,7 +471,10 @@ fn no_invite() -> ApiError {
 
 /// Whether `invite` was sent to one of `emails`, an account's verified ones.
 fn is_sent_to(invite: &EntityInvite, emails: &HashSet<String>) -> bool {
-	invite.email.as_ref().is_some_and(|email| emails.contains(email))
+	invite
+		.email
+		.as_ref()
+		.is_some_and(|email| emails.contains(email))
 }
 
 /// Finds an open invite. A used, cancelled, expired or unknown one is the
@@ -486,13 +489,18 @@ async fn open_invite(
 	let found = match named {
 		Named::Token(token) => {
 			let hash = hash_token(token);
-			invites.filter(|i| i.token_hash.eq(hash)).first(conn).await?
+			invites
+				.filter(|i| i.token_hash.eq(hash))
+				.first(conn)
+				.await?
 		}
-		Named::Id(id) => invites
-			.filter(|i| i.id.eq(*id))
-			.first(conn)
-			.await?
-			.filter(|invite| is_sent_to(invite, emails)),
+		Named::Id(id) => {
+			invites
+				.filter(|i| i.id.eq(*id))
+				.first(conn)
+				.await?
+				.filter(|invite| is_sent_to(invite, emails))
+		}
 	};
 	found
 		.filter(|invite| is_open(invite, leptoskit_db::now()))
@@ -515,7 +523,10 @@ pub(crate) async fn open_to(
 		.all(&state.db)
 		.await?;
 	open.retain(|invite| is_open(invite, now) && is_sent_to(invite, &emails));
-	let budgets = open.iter().map(|invite| invite.entity_id).collect::<Vec<_>>();
+	let budgets = open
+		.iter()
+		.map(|invite| invite.entity_id)
+		.collect::<Vec<_>>();
 	let here: HashSet<_> = Entity::query()
 		.filter(|e| e.id.in_list(budgets) & e.archived_at.is_null())
 		.all(&state.db)

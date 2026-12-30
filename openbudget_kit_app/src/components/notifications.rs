@@ -120,12 +120,12 @@ pub(crate) fn bell(session: &Session) -> (String, Element) {
 	let badge = (count > 0).then(|| {
 		View()
 			.test_id("unread-badge")
-			.class("absolute -right-[9px] -top-[8px] h-[18px] min-w-[18px] items-center justify-center rounded-[9px] px-[4px]")
+			.class("absolute -right-[9px] -top-[8px] h-[1.125rem] min-w-[1.125rem] items-center justify-center rounded-[1rem] px-[4px]")
 			.class(BG_BALLPOINT)
 			.child(
 				Text(if count > 9 { "9+".to_owned() } else { count.to_string() })
 					.class(FIGURES)
-					.class("text-[11px] leading-[18px] font-bold")
+					.class("text-[0.8125rem] leading-4 font-bold")
 					.class(TEXT_PAPER),
 			)
 	});
@@ -148,11 +148,13 @@ impl Place {
 	fn route(&self, view: Option<&str>) -> Route {
 		let view = view.map(str::to_owned);
 		match &self.budget {
-			Some(budget) => Notifications {
-				entity_id: budget.clone(),
-				view,
+			Some(budget) => {
+				Notifications {
+					entity_id: budget.clone(),
+					view,
+				}
+				.into()
 			}
-			.into(),
 			None => Inbox { view }.into(),
 		}
 	}
@@ -195,14 +197,17 @@ pub(crate) fn page(navigation: &Navigation, budget: Option<String>, view: Option
 	};
 	let framed = place.budget.is_some();
 	ScrollView()
-		.class(if framed { "h-full w-full shrink-0" } else { "h-screen w-full shrink-0" })
+		.class(if framed {
+			"h-full w-full shrink-0"
+		} else {
+			"h-screen w-full shrink-0"
+		})
 		.class(paper_ground())
-		.child(
-			content
-				.class(BODY)
-				.class(GUTTER)
-				.class(if framed { "pb-6" } else { "py-6 md:py-12" }),
-		)
+		.child(content.class(BODY).class(GUTTER).class(if framed {
+			"pb-6"
+		} else {
+			"py-6 md:py-12"
+		}))
 }
 
 /// A way back over the page's title.
@@ -329,10 +334,12 @@ fn inbox(session: &Session, place: &Place) -> Element {
 
 	let read = screen.read.get();
 	let (unread, newest) = match &read {
-		Read::Ready(inbox) => (
-			inbox.unread,
-			inbox.items.first().map(|item| item.id.clone()),
-		),
+		Read::Ready(inbox) => {
+			(
+				inbox.unread,
+				inbox.items.first().map(|item| item.id.clone()),
+			)
+		}
 		_ => (0, None),
 	};
 	let choose = place
@@ -354,12 +361,14 @@ fn inbox(session: &Session, place: &Place) -> Element {
 			.on_press(move || screen.mark(&newest, true))
 	});
 	let body = match read {
-		Read::Pending => ledger_layout::sketch(
-			"inbox",
-			En.inbox_loading(),
-			En.inbox_loading(),
-			ledger_layout::sketch_rows(4),
-		),
+		Read::Pending => {
+			ledger_layout::sketch(
+				"inbox",
+				En.inbox_loading(),
+				En.inbox_loading(),
+				ledger_layout::sketch_rows(4),
+			)
+		}
 		Read::Failed => {
 			let screen = screen.clone();
 			calm::error_retry(En.inbox_load_failed(), move || {
@@ -389,9 +398,12 @@ fn inbox(session: &Session, place: &Place) -> Element {
 						.child(choose),
 				),
 		)
-		.children(screen.problem.get().map(|problem| {
-			Alert(problem).class("text-base").class(TEXT_OVERSPENT_PEN)
-		}))
+		.children(
+			screen
+				.problem
+				.get()
+				.map(|problem| Alert(problem).class("text-base").class(TEXT_OVERSPENT_PEN)),
+		)
 		.child(body)
 }
 
@@ -403,9 +415,21 @@ fn empty() -> Element {
 		En.inbox_empty(),
 		None,
 		&[
-			(Icon::Recurring, En.inbox_empty_due(), En.inbox_empty_due_line()),
-			(Icon::Plan, En.inbox_empty_money(), En.inbox_empty_money_line()),
-			(Icon::HouseHeart, En.inbox_empty_people(), En.inbox_empty_people_line()),
+			(
+				Icon::Recurring,
+				En.inbox_empty_due(),
+				En.inbox_empty_due_line(),
+			),
+			(
+				Icon::Plan,
+				En.inbox_empty_money(),
+				En.inbox_empty_money_line(),
+			),
+			(
+				Icon::HouseHeart,
+				En.inbox_empty_people(),
+				En.inbox_empty_people_line(),
+			),
 		],
 	)
 }
@@ -415,12 +439,13 @@ fn list(screen: &Screen, items: &[Notification]) -> Element {
 	let mut budgets = items.iter().filter_map(|item| item.entity_id.as_deref());
 	let first = budgets.next();
 	let several = budgets.any(|budget| Some(budget) != first);
-	View()
-		.role(Role::List)
-		.aria_label(En.inbox_title())
-		.class("w-full")
-		.child(calm::rule(Rule::Light))
-		.children(items.iter().map(|item| row(screen, item, several)))
+	View().class("w-full").child(calm::rule(Rule::Light)).child(
+		View()
+			.role(Role::List)
+			.aria_label(En.inbox_title())
+			.class("w-full")
+			.children(items.iter().map(|item| row(screen, item, several))),
+	)
 }
 
 /// One notification: the whole line opens its screen and counts as reading
@@ -478,22 +503,26 @@ fn row(screen: &Screen, item: &Notification, several: bool) -> Element {
 		View()
 			.class("min-w-0 flex-1 gap-0.5")
 			.child(
+				Text(what)
+					.class("text-base")
+					.class(if item.read { "" } else { "font-bold" }),
+			)
+			.child(
 				View()
 					.class("flex-row flex-wrap items-center gap-x-2")
-					.child(
-						Text(what)
-							.class("min-w-0 shrink text-base")
-							.class(if item.read { "" } else { "font-bold" }),
-					)
 					.children((!item.read).then(|| {
 						Text(En.inbox_new())
 							.test_id("notification-new")
 							.class("rounded-md px-1.5 text-[0.8125rem] font-bold")
 							.class(tone_class("bg", GRAPE.badge().0))
 							.class(tone_class("text", GRAPE.badge().1))
-					})),
-			)
-			.child(Text(about).class("text-sm").class(TEXT_INK_2)),
+					}))
+					.child(
+						Text(about)
+							.class("min-w-0 shrink text-sm")
+							.class(TEXT_INK_2),
+					),
+			),
 	);
 	let tick = (!item.read).then(|| {
 		let screen = screen.clone();
