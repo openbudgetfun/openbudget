@@ -387,7 +387,8 @@ mod tests {
 			assert_eq!(
 				route_for(link, &allowed()),
 				Some(Route::Join(Join {
-					invite: Some("abc_DEF-123".into())
+					invite: Some("abc_DEF-123".into()),
+					id: None,
 				})),
 				"{link}"
 			);
