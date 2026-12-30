@@ -5,6 +5,75 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.4.0) (2026-12-30)
+
+Grouped release for `openbudget`.
+
+### Features
+
+- **Record what each connected AI app last did and suggested.** Connected AI apps now show when they last asked OpenBudget for something. The time shown before came from the sign-in layer, which only saw an app connect or renew its access. It stays empty until the app's first call. Each suggestion now keeps the connection that made it and the app's name, so the app can say who a suggestion came from. The Settings screens do not show this yet.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #623](https://github.com/openbudgetfun/openbudget/pull/623)
+- **Lay out every email in `crates/mail`.** `openbudget-mail` renders every email with `leptoskit_email` and has no database, so its tests build without the server. `cargo run -p openbudget-mail --example gallery` writes all of them to one page with invented data. The logos are `assets/email-lockup.png` and `assets/email-lockup-night.png`; emails already sent keep loading them, so neither may be renamed or removed.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #632](https://github.com/openbudgetfun/openbudget/pull/632)
+- **Add a client for banks reached with a pasted SimpleFIN setup token.** SimpleFIN Bridge and Lunch Flow give people a one-time setup token for banks OpenBudget has no direct connection to. The backend can now claim such a token, read accounts and posted payments as exact minor units, and plan how far back to ask for history. It calls only the exact HTTPS hosts named in the new `SIMPLEFIN_ALLOWED_HOSTS` setting, follows no redirects, and keeps the token and credentials out of errors, logs and `Debug` output. The setting is unset by default, which leaves the feature off, and no route or screen uses the client yet.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #622](https://github.com/openbudgetfun/openbudget/pull/622)
+
+#### Turn a pasted SimpleFIN setup token into banks that keep up to date
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #644](https://github.com/openbudgetfun/openbudget/pull/644)
+
+`simplefin/connect` spends a one-time setup token and keeps what it was exchanged for sealed under the new `SIMPLEFIN_TOKEN_ENCRYPTION_KEY`. The bank accounts it covers join the shared list of linked bank accounts. The provider does not say what type each one is, so a person says it when they make an account for one, and has to confirm before one updates an account they already have. Up to two years of history arrives first, and new payments follow every six hours, within twelve requests a day for each connection. A bank or account that fails is reported on its own and the others go on.
+
+Disconnecting, leaving the budget, or deleting the budget or the account deletes the sealed address, and what was imported stays. The routes stay off until both settings are there, no plan is needed, and no screen uses them yet.
+
+An opening balance made from a bank's figure no longer takes off payments made after the day that figure was true, and Reconcile no longer counts them as part of it.
+
+### Fixes
+
+- **Tell AI apps to ask which payment you mean.** When you ask a connected AI app to change something and your words fit more than one item, such as "the Supermarket payment" when there are many, OpenBudget now tells the app to ask which one first. That does not apply when only one fits, or when you said which, such as "the latest".
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #653](https://github.com/openbudgetfun/openbudget/pull/653)
+- **Make AI apps show a delete before it happens.** An AI app connected to OpenBudget can no longer delete something in one step. The first request shows exactly what would go and deletes nothing. Only a second request with the code from the first one deletes, and the code stops working after 10 minutes, after one use, or if anything it covers has changed. The same goes for replacing the starting figure that spending cuts are measured from. Every amount an AI app reads now comes with the amount written out in its currency, so it is harder to get the size wrong. Tax categories that do not exist for a budget are refused, and a budget with no tax profile says so.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #646](https://github.com/openbudgetfun/openbudget/pull/646)
+- **Count Monzo payments made around midnight.** An account opened from Monzo's balance counts from the earlier of the budget's day and London's, and the balance is dated from before Monzo is asked for it. A payment made after that balance is no longer taken for one it already had, whichever time zone the budget keeps. Found before Monzo was ever released.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #652](https://github.com/openbudgetfun/openbudget/pull/652)
+- **Let a self-registered app manage and remove its registration.** `GET`, `PUT` and `DELETE /oauth/register/{client_id}` answered 500 for every app, because the path's client ID was captured twice. They now work, so an app that signs out can also remove itself from connected AI apps.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #616](https://github.com/openbudgetfun/openbudget/pull/616)
+- **Build the Windows app again.** The Windows host now names the `gemma`, `purchases`, `document-picker` and `web-browser` plugins that `leptoskit.toml` lists for every platform, as the macOS and Linux hosts already do. Without them `lk build --platform windows` stopped before compiling.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #606](https://github.com/openbudgetfun/openbudget/pull/606)
+
+### Testing
+
+- **Ask the real model the golden questions, and have it use the MCP tools.** The Money guide's golden questions can now be asked of the built-in model by hand, and a new eval has OpenCode do everyday tasks through `/mcp` on a made-up household, graded on the calls, the database and the figures in the reply.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #630](https://github.com/openbudgetfun/openbudget/pull/630)
+- **Keep the outside-app eval in step with the safer MCP tools.** The eval asks for a tax category twice: in a household that has filled in its tax details, where the right code has to be suggested, and in one that has not, where nothing may be. A card payment now has to be saved as one linked transfer.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #651](https://github.com/openbudgetfun/openbudget/pull/651)
+
+### Continuous integration
+
+- **Attach the command line to each published release.** After a release is published, GitHub builds `openbudget` for macOS (Apple silicon), Linux (x86-64 and ARM, static) and Windows, and attaches `openbudget-<target>-v<version>.tar.gz` (`.zip` on Windows) with a `.sha256` file beside each one and a build attestation. The run can also be started by hand for an existing release. It never replaces a file that is already attached.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #617](https://github.com/openbudgetfun/openbudget/pull/617)
+- **Ship the `openbudget` command inside the desktop apps.** `tools/desktop/package.sh` lays out each desktop app as it is downloaded, with the `openbudget` command inside: in `Contents/Helpers` on macOS and beside the app on Linux and Windows. The `desktop` workflow now starts that package rather than the raw build. The Mac App Store build does not have the command.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #624](https://github.com/openbudgetfun/openbudget/pull/624)
+- **Build and start the desktop apps in CI.** The `desktop` workflow builds the macOS, Linux and Windows apps without signing them, starts each one and drives it to the sign-in screen. It fails when a window is blank, a press does nothing or the live server cannot be reached, and it keeps the screenshots. It runs when a desktop host changes and once a week.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #606](https://github.com/openbudgetfun/openbudget/pull/606)
+
+#### Attach the desktop apps to each published release
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #634](https://github.com/openbudgetfun/openbudget/pull/634)
+
+Each release now carries the desktop app beside the `openbudget` command, all attached in one step once every file has been built and installed:
+
+- macOS (Apple silicon): `.tar.gz` with the OpenBudget app, not yet signed by Apple
+- Linux (x86-64 and ARM): `.tar.gz` and `.deb`
+- Windows (x86-64): `.zip` and an installer that needs no administrator
+
+The command gains Intel Macs, Windows on ARM and a `.tar.gz` for Windows. Checksums move to one `.sha256` and one `.sha512` for each target, named without the archive's extension. The `cli-downloads` workflow is now `downloads`.
+
+- **Sign and notarize the Mac downloads.** With the repository variable `MAC_DOWNLOAD_SIGNING_ENABLED` set to `true`, a release signs the Mac app and the `openbudget` command for Mac with a Developer ID certificate, has Apple notarize them and adds a `.dmg` of the app. If that fails, the release gets no files rather than unsigned ones. It is off until the certificate exists: see `docs/store/desktop-signing.md`.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #640](https://github.com/openbudgetfun/openbudget/pull/640)
+- **Build the web app of any branch on request.** The new `web-build` workflow builds a branch's web app and server on GitHub and keeps them for three days, ready to download and run. See Getting started in the README.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #641](https://github.com/openbudgetfun/openbudget/pull/641)
+
 ## [1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)
 
 Grouped release for `openbudget`.

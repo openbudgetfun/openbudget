@@ -3,6 +3,108 @@
 The changes you will notice in the app, newest first. Developer notes live in
 [CHANGELOG.md](CHANGELOG.md).
 
+## [1.4.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.4.0) (2026-12-30)
+
+Grouped release for `openbudget`.
+
+### New
+
+#### Link a bank to an account you already have
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #621](https://github.com/openbudgetfun/openbudget/pull/621)
+
+A linked bank account can now update an account you made yourself. Entries you typed that match the bank's are kept as yours instead of appearing twice, and one that could be either is left for you to answer.
+
+Transactions from before an account's opening balance are kept as history. They show in the account, in search and in Reflect, and they never change today's balance or your plan. When the bank settles a payment for a different amount or reverses it, the same entry follows, unless you edited it or reconciled it.
+
+#### Connect more banks with a setup token
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #650](https://github.com/openbudgetfun/openbudget/pull/650)
+
+"Choose your bank" now also offers "With a bank token". Another company, such as SimpleFIN Bridge in the US and Canada, reads your bank and gives you a setup token, and you paste it into OpenBudget once. Your transactions then arrive on their own. OpenBudget charges nothing for this. You sign up with that company and pay it yourself, and the form links to its prices.
+
+The form explains each step, asks what type each account is, and asks before it updates an account you already have. It then shows how each connection is doing, and what one bank or account needs is shown beside it. The same steps are at `/banks/token` and in `docs/connect/token.md`. Servers that do not accept tokens do not show any of this.
+
+- **Emails that look like OpenBudget.** Codes, invitations, deadline reminders and account notices now arrive as proper OpenBudget letters, with Nest at the top and a stamp showing how long you have. Codes are large and easy to copy, invitations have a button, and deadline reminders link to the notice and say how to turn them off. Every email also has a dark version. Invoices you send keep your own name, logo and colour, and your colour now stays readable in dark mode too.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #632](https://github.com/openbudgetfun/openbudget/pull/632)
+
+#### Link your own Monzo
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #625](https://github.com/openbudgetfun/openbudget/pull/625)
+
+Where it is offered, you can link your own Monzo account with a developer client you make for yourself. Every transaction Monzo still has is fetched as soon as you approve in the Monzo app, and new ones follow on their own. Money moved in and out of pots and declined payments are left out, and a payment made in another currency keeps both amounts.
+
+The client's secret and Monzo's tokens are stored sealed. Disconnecting, or deleting the budget or the account, removes them and logs out at Monzo; what was already imported stays.
+
+#### Connect Monzo and reconcile in one press
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #638](https://github.com/openbudgetfun/openbudget/pull/638)
+
+"Choose your bank" lists the banks of your country, most popular first, and says for each whether it connects automatically or by importing a file. Monzo can be connected with a key you make yourself, which is free. The form explains every step for someone who has never seen a developer page, from what to type at Monzo to the approval on your phone, and your transactions then arrive while you watch. The same steps are at `/banks/monzo` and in `docs/connect/monzo.md`.
+
+A linked account now says when it last updated, with Update now, Reconnect when the bank has ended access, and Disconnect. Reconcile on a linked account updates it, compares it with the bank's own balance and finishes when the two agree. When they do not, it shows the difference and what is likely behind it, and adds an adjustment only when you say so. An entry that might be a payment still waiting for your answer stays open until you have given it.
+
+- **Work out a sum in any number you type.** Every amount, count and percentage in OpenBudget now takes a sum, such as `12*3` or `40+15.50`: transactions and their splits, transfers, targets, goals, What if figures, invoices, receipts, book entries, valuations and tax answers. It also steps up and down with the arrow keys on a wide screen. On a phone, tap a number to open the app's own keypad.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #627](https://github.com/openbudgetfun/openbudget/pull/627)
+- **Use OpenBudget from your terminal.** The new `openbudget` command signs you in, adds OpenBudget to Claude Code, Codex, OpenCode, Gemini CLI, Cursor or VS Code, and shows your accounts, envelopes and transactions. You can also add what you just spent with `openbudget add 12.50 Tesco`.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #616](https://github.com/openbudgetfun/openbudget/pull/616)
+
+#### Payments go into their usual envelope
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #645](https://github.com/openbudgetfun/openbudget/pull/645)
+
+When a payment arrives from your bank and you have always put that payee in the same envelope, on at least three different days, OpenBudget now puts it there for you. A rule for the payee still comes first. A payee you use for different things, an unusually large payment and anything new wait for you. So does a payee whose rule points at an envelope you have hidden.
+
+Each payment OpenBudget puts away is marked, and it can be taken out again, one at a time or all together. What a connected AI app with full control puts away carries its own mark and can be taken out the same way. OpenBudget learns only from your own choices.
+
+Connected AI apps and the Money guide can now list the payments with no envelope and suggest where they go. Nothing moves until you say yes, unless you gave the app full control.
+
+#### Setting up a budget is in colour
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #615](https://github.com/openbudgetfun/openbudget/pull/615)
+
+- Each step has its own colour, on its card and in the list of steps.
+- Each group of categories is its own coloured card, and each category wears the colour it will have on your Plan. Untick one and its colour goes.
+- Who the budget is for, and the kind of your first account, are choices of pictures, each in its own colour.
+
+- **Use OpenBudget in your terminal.** The desktop apps come with the `openbudget` command. Copy one line from **More → Connected AI apps** and paste it into your terminal, and you can connect an AI app to your budget, or check and add spending, from there.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #629](https://github.com/openbudgetfun/openbudget/pull/629)
+
+#### Let your own AI into your budget with a letter
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #639](https://github.com/openbudgetfun/openbudget/pull/639)
+
+Your AI is a new page in the sidebar, and under More on a phone. Every AI app you have connected is a letter that says what it may do, when it connected and when it was last here. An app picks its own name, so each letter says the name is what the app calls itself. Tear a letter up and that app is out at once. Under them is a blank letter: pick Claude, ChatGPT, Gemini, Claude Code, Codex, OpenCode, Cursor or another app, and you get only the steps that app needs. Keep that page open and it tells you when your AI has arrived.
+
+This replaces Connected AI apps in More. Access tokens are now under "another app". Connecting your own AI is free on every plan.
+
+### Improved
+
+- **Clearer checkboxes.** A ticked box is brighter in light mode, with a dark tick and an edge in its own colour, in place of white on violet inside a near-black outline. In both light and dark the tick is smaller and keeps clear of the edge. The dot on a chosen option loses its near-black outline in light mode too.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #649](https://github.com/openbudgetfun/openbudget/pull/649)
+
+#### Choices line up when you set up a budget or add an account
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #647](https://github.com/openbudgetfun/openbudget/pull/647)
+
+- The dot on each kind of account sits in the same corner of its picture, and the pictures stay level when a name takes two lines.
+- Currencies sit in even columns, so their dots and codes line up. There are fewer columns when your text is large, and nothing is cut off.
+
+### Fixed
+
+- **Settings shows the right version and what changed in it.** Settings, on the web and in the apps, said "Version 0.1.0" whatever you had installed, and "What's new" showed notes written for that first version. Both now show the release you are using. After an update, "What's new" opens once with that release's changes.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #636](https://github.com/openbudgetfun/openbudget/pull/636)
+- **See when an app returns to your own computer.** When you connect an app that runs on your computer, the connect screen now says that it returns to a program on this computer. For some apps it showed an address, such as 127.0.0.1, instead.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #616](https://github.com/openbudgetfun/openbudget/pull/616)
+- **Bold words in Money Guide's replies are bold in the browser.** In the browser, words a reply marked as bold looked the same as the words around them. They are bold now.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #642](https://github.com/openbudgetfun/openbudget/pull/642)
+- **Money Guide's message box shows all of what you type.** On wide screens the box cut off everything after the first line or two. It now grows with your message, scrolls once it is about four lines tall, and shrinks again when you delete the text or send it.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #633](https://github.com/openbudgetfun/openbudget/pull/633)
+- **Say which AI app made a saved view.** A view saved by a connected AI app now shows that app's name, such as Claude. Until now it always said "an AI app". Views saved with an access token already showed the token's name. Views saved before this change keep the old wording.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #623](https://github.com/openbudgetfun/openbudget/pull/623)
+- **Tax details fit beside a transaction.** In a browser, choosing a transaction's tax category could make its details wider than the panel or the phone's screen, so amounts, buttons and most of the number pad ran off the right edge. Long category descriptions and codes now wrap, and everything fits.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #643](https://github.com/openbudgetfun/openbudget/pull/643)
+
 ## [1.3.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.3.0) (2026-12-29)
 
 Grouped release for `openbudget`.
