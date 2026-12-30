@@ -221,7 +221,8 @@ done
 [ "$(grep -Fc 'sha256sum --check --status' "$INSTALLER")" -eq 2 ] || fail "both archives need SHA checks"
 runtime_section="$(awk '/^\[profiles\.runtime\.defaults\]$/ { f = 1 } /^\[profiles\.runtime_mail\.defaults\]$/ { f = 0 } f { print }' "$MONOSECRET")"
 mail_section="$(awk '/^\[profiles\.runtime_mail\.defaults\]$/ { f = 1 } f { print }' "$MONOSECRET")"
-deployment_section="$(awk '/^\[profiles\.deployment\.defaults\]$/ { f = 1 } /^\[profiles\.runtime\.defaults\]$/ { f = 0 } f { print }' "$MONOSECRET")"
+deployment_section="$(awk '/^\[profiles\.deployment\.defaults\]$/ { f = 1 } /^\[profiles\.push\.defaults\]$/ { f = 0 } f { print }' "$MONOSECRET")"
+push_section="$(awk '/^\[profiles\.push\.defaults\]$/ { f = 1 } /^\[profiles\.runtime\.defaults\]$/ { f = 0 } f { print }' "$MONOSECRET")"
 need "$runtime_section" "inherit = false" "runtime isolation"
 need "$runtime_section" 'ref = { item = "runtime", field = "OPENBUDGET_SIGNING_KEY" }' "runtime key ref"
 for bad in "OPENCODE_ZEN_API_KEY" "DATABASE_URL" "OPENBUDGET_SMTP_URL" "OPENBUDGET_MAIL_FROM"; do
@@ -244,6 +245,15 @@ need "$deployment_section" 'ref = { item = "deployment", field = "OPENCODE_API_K
 for bad in "OPENBUDGET_SIGNING_KEY" "DATABASE_URL" "OPENBUDGET_SMTP_URL" "OPENBUDGET_MAIL_FROM"; do
 	forbid "$deployment_section" "$bad" "deployment isolation"
 done
+need "$push_section" "inherit = false" "push profile isolation"
+need "$push_section" "required = true" "push profile required fields"
+need "$push_section" 'providers = ["openbudget_1password"]' "push profile provider"
+need "$push_section" 'ref = { item = "leptoskit-cloud-push", field = "auth_key" }' "push profile key ref"
+need "$push_section" 'ref = { item = "leptoskit-cloud-push", field = "key_id" }' "push profile key ID ref"
+need "$push_section" 'ref = { item = "leptoskit-cloud-push", field = "team_id" }' "push profile team ref"
+need "$push_section" 'providers = ["env"]' "push profile env-only token"
+need "$push_section" "ephemeral = true" "push profile ephemeral token"
+[ "$(printf '%s\n' "$push_section" | grep -Fc "ref = {")" -eq 3 ] || fail "push profile must resolve exactly three 1Password refs"
 for bad in "until they exist" "separate work" "still needs runtime tests"; do
 	file_lacks "$DOCS" "$bad" "docs prerequisites/tooling"
 done

@@ -107,6 +107,13 @@ Do not reuse the deployment token as the project manage token. Do not add a `DAT
 LeptosKit Cloud manages the production database, and neither the workflow nor these profiles
 declare, resolve, pass or sync a database URL.
 
+The 1Password item `leptoskit-cloud-push` in `openbudget` holds LeptosKit Cloud's Apple push key for
+Ifiok's own apps in that Apple team: the `.p8` key (`op://openbudget/leptoskit-cloud-push/auth_key`),
+its key ID (`op://openbudget/leptoskit-cloud-push/key_id`) and the team ID
+(`op://openbudget/leptoskit-cloud-push/team_id`). The isolated `push` profile declares all three.
+Nothing reads it yet: no workflow resolves the profile and OpenBudget does not send push
+notifications.
+
 ## Manual operations
 
 Manual `workflow_dispatch` takes one `operation` choice. The same `deploy` job is also callable
