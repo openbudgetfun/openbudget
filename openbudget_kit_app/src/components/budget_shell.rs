@@ -358,7 +358,7 @@ impl Shell<'_> {
 			"size-[22px]"
 		};
 		let mut link = navigation_link(self.navigation, route, label)
-			.class(mode.classes())
+			.class(if selected && mode == NavMode::Tab { CURRENT_TAB } else { mode.classes() })
 			.class(if selected { TEXT_INK } else { TEXT_INK_2 });
 
 		let key = (mode, label);
@@ -377,19 +377,13 @@ impl Shell<'_> {
 			focus_framed(link.class(HOVER_BG_MIST_2), 11, key)
 		};
 
-		link.child(icon.draw(size, icon_ink)).child(
-			Text(label)
-				.class(if mode == NavMode::Sidebar {
-					"text-sm"
-				} else {
-					"text-[0.8125rem] text-center leading-4"
-				})
-				.class(if selected {
-					"font-bold"
-				} else {
-					"font-semibold"
-				}),
-		)
+		let weight = if selected { "font-bold" } else { "font-semibold" };
+		link.child(icon.draw(size, icon_ink)).child(match mode {
+			NavMode::Sidebar => Text(label).class("text-sm").class(weight),
+			NavMode::Rail => small_label(label, weight),
+			NavMode::Tab if selected => small_label(label, weight).class("shrink-0"),
+			NavMode::Tab => tab_label(label, weight),
+		})
 	}
 
 	/// Jot in the rail and the tab bar: the primary action, a drawn
@@ -460,11 +454,11 @@ impl Shell<'_> {
 							.class(tone_class("border", PAPER))
 					})),
 			)
-			.child(
-				Text(En.jot_name())
-					.class("text-[0.8125rem] text-center leading-4")
-					.class("font-bold"),
-			)
+			.child(if mode == NavMode::Tab {
+				tab_label(En.jot_name(), "font-bold")
+			} else {
+				small_label(En.jot_name(), "font-bold")
+			})
 			.on_press(move || jot::capture(&session, &navigation, opener));
 		jot::draws_focus(id, item, InkShape::Rectangle, 19)
 	}
@@ -531,17 +525,13 @@ impl Shell<'_> {
 			}
 			NavMode::Tab => {
 				focus_framed(
-					link.class("relative min-h-11 min-w-0 flex-1 flex-row items-center gap-1.5"),
+					link.class("relative min-h-[44px] min-w-0 shrink grow basis-1/2 flex-row items-center gap-1.5"),
 					15,
 					(NavMode::Tab, name),
 				)
-				.child(nest::small_mark("size-7"))
-				.child(calm::one_line(
-					name.to_owned(),
-					calm::Line::Body,
-					&format!("font-bold {TEXT_INK}"),
-				))
-				.child(Icon::Down.draw("size-4 shrink-0", INK_2))
+				.child(nest::small_mark("size-[28px]"))
+				.child(name_line(name))
+				.child(Icon::Down.draw("size-[16px] shrink-0", INK_2))
 			}
 		}
 	}
@@ -552,20 +542,30 @@ impl Shell<'_> {
 			.test_id("budget-header")
 			.role(Role::Banner)
 			.class(PHONE)
-			.class("relative shrink-0 px-4 pt-safe")
+			.class("relative shrink-0 px-[16px] pt-safe")
 			.class(paper_ground())
 			.children(
 				scrolled.then(|| calm::row_rule(calm::Rule::Light).test_id("budget-header-rule")),
 			)
 			.child(
 				View()
-					.class("flex-row items-center")
-					.child(self.switcher(NavMode::Tab))
-					.child(crate::services::display::toggle())
+					.class("flex-row items-start")
+					.child(
+						// The action sits beside the budget while that leaves the
+						// budget half the line. Larger text sends it to a line of
+						// its own, in words, rather than over the name.
+						View()
+							.class("min-w-0 flex-1 flex-row flex-wrap items-center")
+							.child(self.switcher(NavMode::Tab))
+							.child(
+								crate::services::display::toggle()
+									.class("max-w-full min-h-[44px]! -mx-[8px]! px-[8px]!"),
+							),
+					)
 					.child(focus_framed(
 						navigation_link(self.navigation, route, "Budget options")
-							.class("relative size-11 shrink-0 items-center justify-center")
-							.child(icon.draw("size-5", INK_2)),
+							.class("relative size-[44px] shrink-0 items-center justify-center")
+							.child(icon.draw("size-[20px]", INK_2)),
 						16,
 						"Budget options",
 					)),
@@ -578,7 +578,7 @@ impl Shell<'_> {
 			.role(Role::Navigation)
 			.aria_label("Budget tabs")
 			.class(PHONE)
-			.class("shrink-0 px-2 pt-1 pb-safe-offset-1")
+			.class("shrink-0 px-[8px] pt-1 pb-safe-offset-1")
 			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.class(paper_ground())
 			.child(View().class("flex-row items-end").children([
@@ -1034,13 +1034,75 @@ impl NavMode {
 		match self {
 			// The extra room on top keeps Add's disc clear of the focus ring.
 			Self::Tab => {
-				"relative min-h-11 min-w-0 flex-1 items-center justify-center gap-0.5 px-1 pt-2 pb-1"
+				"relative min-h-[44px] min-w-[44px] flex-1 items-center justify-center gap-0.5 pt-2 pb-1"
 			}
 			// No room at the sides: "Recurring" fills the rail in a Mac's text.
 			Self::Rail => "relative min-h-11 w-full items-center justify-center gap-0.5 py-1.5",
 			Self::Sidebar => "relative min-h-9 flex-row items-center gap-2 px-2 py-1.5",
 		}
 	}
+}
+
+/// [`NavMode::Tab`] for the current tab: a fifth of the bar like the others,
+/// or as wide as its label, which it always keeps. Sizes in the phone's two
+/// bars are in points where growing with the text would only take room from
+/// the words.
+const CURRENT_TAB: &str =
+	"relative min-h-[44px] min-w-[20%] shrink-0 items-center justify-center gap-0.5 pt-2 pb-1";
+
+/// The words under an icon in the rail and the tab bar.
+fn small_label(label: &str, weight: &str) -> Element {
+	Text(label.to_owned())
+		.class("text-[0.8125rem] text-center leading-4")
+		.class(weight)
+}
+
+/// The words under a tab that is not the current one. They show while the
+/// longest label fits a tab, so when larger text leaves no room for all five
+/// they give way together and leave the icons. A tab keeps its spoken name.
+///
+/// No host tells the app how large the text is, so the layout decides: words
+/// that do not fit beside the empty first item move to a second line, which
+/// is clipped.
+fn tab_label(label: &str, weight: &str) -> Element {
+	/// The longest label in the tab bar.
+	const LONGEST: &str = "Accounts";
+	View()
+		.class("relative self-stretch")
+		// Unseen, and as tall as one line of the reader's text.
+		.child(small_label("x", weight).aria_hidden(true).class("w-0 overflow-hidden"))
+		.child(
+			View()
+				.class("absolute inset-0 flex-row flex-wrap content-start justify-center overflow-hidden")
+				.child(View().class("h-full w-0"))
+				.child(
+					View()
+						.class("shrink-0 items-center")
+						.child(small_label(label, weight))
+						.child(
+							View()
+								.class("h-0 overflow-hidden")
+								.aria_hidden(true)
+								.child(small_label(LONGEST, weight)),
+						),
+				),
+		)
+}
+
+/// A budget's name on one line, cut at its end. As [`calm::one_line`], in a
+/// frame as tall as a line of the reader's text: a fixed one cuts larger
+/// letters in half on a phone.
+fn name_line(name: &str) -> Element {
+	let line = |text: &str| {
+		Text(text.to_owned())
+			.class("text-sm leading-5 font-bold")
+			.class(TEXT_INK)
+	};
+	View()
+		.class("min-w-0 shrink flex-row items-start overflow-hidden")
+		.child(line("x").aria_hidden(true).class("w-0 overflow-hidden"))
+		// Lines after the first take no room, and are clipped.
+		.child(line(name).class("-mb-96 min-w-0 shrink truncate"))
 }
 
 /// Up to two initials for a budget's name: "Plan QA household" is "PQ".
