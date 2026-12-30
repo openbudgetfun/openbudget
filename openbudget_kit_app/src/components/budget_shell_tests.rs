@@ -97,6 +97,7 @@ fn mount_at(route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
 
 fn mount_named(name: &str, route: impl Into<Route>, width: f32) -> (WidgetTester, Navigation) {
 	let (session, navigation, mut entity, accounts) = fixture();
+	session.slot::<crate::services::unread::Unread>().set(12);
 	entity.name = name.to_owned();
 	navigation.replace(route);
 	let nav = navigation.clone();
@@ -526,7 +527,6 @@ fn every_layout_opens_with_the_logo() {
 #[test]
 fn a_page_header_takes_the_hairline_over_its_own_scroll_region() {
 	let (session, navigation, entity, accounts) = fixture();
-	session.slot::<crate::services::unread::Unread>().set(12);
 	let owner = leptoskit::reactive::Owner::new();
 	let state = owner.with(leptoskit::remember::ScreenState::new);
 	let mut tester = WidgetTester::new(
