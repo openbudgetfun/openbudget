@@ -17,6 +17,7 @@ use leptoskit_skribble::ink::tone_class;
 use leptoskit_skribble::skribble_core::Canvas;
 use leptoskit_skribble::skribble_core::Ink;
 use leptoskit_skribble::skribble_core::InkShape;
+use leptoskit_skribble::skribble_core::components::CheckboxInk;
 use openbudget_intake::sentence::Name;
 use openbudget_messages::En;
 use openbudget_messages::Messages;
@@ -1195,8 +1196,9 @@ fn affected(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> E
 			let tick = row.ticked.zip(row.id.clone()).map(|(on, id)| {
 				let run = run.clone();
 				let id_key = TICKS[index.min(TICKS.len() - 1)];
-				let ink = crate::components::calm_forms::tick_box(on, None);
-				let focus = own_focus(id_key, &ink);
+				let CheckboxInk { square, tick } =
+					crate::components::calm_forms::tick_box(on, None);
+				let focus = own_focus(id_key, &square);
 				let control = Pressable(En.jot_cover_category(&row.name))
 					.test_id(id_key)
 					.role(Role::Checkbox)
@@ -1206,9 +1208,9 @@ fn affected(note: &Note, run: impl Fn(Act) + Clone + Send + Sync + 'static) -> E
 						View()
 							.aria_hidden(true)
 							.class("absolute inset-0.5")
-							.child(layer(&ink.drawing()))
+							.child(layer(&square.drawing()))
 							.child(focus.indicator())
-							.children(on.then(|| crate::components::calm_forms::tick(None))),
+							.children(tick.map(|tick| layer(&tick.drawing()))),
 					)
 					.on_press(move || run(Act::Tick(id.clone())));
 				focus.control(control)

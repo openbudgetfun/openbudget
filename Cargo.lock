@@ -4050,9 +4050,9 @@ dependencies = [
 
 [[package]]
 name = "leptoskit_skribble"
-version = "0.5.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f1dabac551bbee6efe90206852fef0c94a59498064bcb7b8e5796b8c27e7be2"
+checksum = "063a31dfa1f70efc9b4f46c1a6dba66932b420ef6a105f28a07f8988b20ecb87"
 dependencies = [
  "leptoskit",
  "skribble_core",
@@ -6608,18 +6608,18 @@ checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
 
 [[package]]
 name = "skribble_core"
-version = "0.2.3"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "025eeaede974687c295c0590f9deff8e59c3186eee66fa714c228c586449f5c1"
+checksum = "e4e98bebc623e5c68d1c8666d0953b562a8a8295f230abef4e105e0c471809db"
 dependencies = [
  "skribble_rough",
 ]
 
 [[package]]
 name = "skribble_rough"
-version = "0.2.3"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7577cb9ef8220544e0c705805b3d2f427575aef15b795f5a7a2f9c396b668eab"
+checksum = "e3490a36be6aaaabefe6c68b49ba538182249b7eedd9d7b1111dc529bf44474a"
 
 [[package]]
 name = "slab"

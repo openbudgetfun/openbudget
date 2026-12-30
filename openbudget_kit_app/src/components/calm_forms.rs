@@ -7,14 +7,13 @@ use leptoskit::native::KeyPress;
 use leptoskit::native::NativeEventSlot;
 use leptoskit::native::Role;
 use leptoskit::prelude::*;
+use leptoskit_skribble::ChoiceStyle;
 use leptoskit_skribble::FillStyle;
 use leptoskit_skribble::FocusOutline;
-use leptoskit_skribble::InkDrawing;
 use leptoskit_skribble::ink::layer;
 use leptoskit_skribble::ink::tone_class;
-use leptoskit_skribble::skribble_core::Ink;
-use leptoskit_skribble::skribble_core::InkScaling;
 use leptoskit_skribble::skribble_core::components;
+use leptoskit_skribble::skribble_core::components::CheckboxInk;
 
 use crate::theme::BALLPOINT;
 use crate::theme::BODY;
@@ -609,40 +608,21 @@ pub(crate) fn check_in(
 	check_inner(name.into(), checked, Some(hue), Box::new(toggle))
 }
 
-/// A checkbox's square: paper when it is empty, and bright with a deeper edge
-/// when it is ticked, in `hue` or in the brand's own violet.
-pub(crate) fn tick_box(checked: bool, hue: Option<crate::theme::Hue>) -> Ink {
-	let square = components::checkbox(checked, 5, OPENBUDGET).square;
-	if !checked {
-		return square.outlined(crate::theme::UNTICKED_EDGE);
+/// A checkbox in this app's own edge colours: a control's when it is empty,
+/// and when it is ticked the pen of `hue`, or the brand's violet.
+pub(crate) fn tick_box(checked: bool, hue: Option<crate::theme::Hue>) -> CheckboxInk {
+	let fill = hue.map_or(crate::theme::TICKED, |hue| hue.fill);
+	let CheckboxInk { square, tick } =
+		components::checkbox_in(ChoiceStyle::DEFAULT.fill(fill), checked, 5, OPENBUDGET);
+	let edge = match hue {
+		_ if !checked => crate::theme::UNTICKED_EDGE,
+		Some(hue) => hue.pen,
+		None => crate::theme::TICKED_EDGE,
+	};
+	CheckboxInk {
+		square: square.outlined(edge),
+		tick,
 	}
-	let edge = hue.map_or(crate::theme::TICKED_EDGE, |hue| hue.pen);
-	square.outlined(edge).filled(FillStyle::Solid, tick_ground(hue))
-}
-
-/// What a tick in `hue` is drawn on.
-fn tick_ground(hue: Option<crate::theme::Hue>) -> leptoskit_skribble::Tone {
-	hue.map_or(crate::theme::TICKED, |hue| hue.fill)
-}
-
-/// The tick on a ticked [`tick_box`] in `hue`, over all of its parent: clear
-/// of the edge all round, and drawn in one stroke, since the second a pen
-/// adds to a shape only thickens one this small.
-pub(crate) fn tick(hue: Option<crate::theme::Hue>) -> Element {
-	use std::sync::LazyLock;
-	static STROKE: LazyLock<Option<(f64, f64, String)>> = LazyLock::new(|| {
-		let drawing = components::checkbox(true, 5, OPENBUDGET).tick?.drawing();
-		let stroke = drawing.paths.first()?.data.clone();
-		Some((drawing.width, drawing.height, stroke))
-	});
-	View()
-		.aria_hidden(true)
-		.class("absolute inset-[0.1875rem]")
-		.children(STROKE.as_ref().map(|(width, height, stroke)| {
-			let mut drawing = InkDrawing::new(*width, *height, InkScaling::Stretch);
-			drawing.push_stroke(stroke.clone(), OPENBUDGET.on(tick_ground(hue)), 2.25);
-			layer(&drawing)
-		}))
 }
 
 #[inline(never)]
@@ -652,7 +632,7 @@ fn check_inner(
 	hue: Option<crate::theme::Hue>,
 	toggle: Box<dyn Fn(bool) + Send + Sync>,
 ) -> Element {
-	let square = tick_box(checked, hue);
+	let CheckboxInk { square, tick } = tick_box(checked, hue);
 	// The square is redrawn heavier in the ballpoint while the box has
 	// keyboard focus.
 	let focus = FocusOutline::new(
@@ -674,7 +654,7 @@ fn check_inner(
 					.class("h-5 w-5")
 					.child(layer(&square.drawing()))
 					.child(focus.indicator())
-					.children(checked.then(|| tick(hue))),
+					.children(tick.map(|tick| layer(&tick.drawing()))),
 			),
 	)
 }
@@ -945,6 +925,29 @@ mod tests {
 				"the ring is drawn inside the mark"
 			);
 		}
+	}
+
+	/// Skribble's tick is small already, so it lies over the whole box: an
+	/// inset of ours would shrink it a second time.
+	#[test]
+	fn a_tick_lies_over_its_whole_box() {
+		let tester = WidgetTester::new(|| super::check("Keep", true, |_| {}), 100.0, 100.0).unwrap();
+		let surface = tester.surface();
+		let root = surface.root().unwrap();
+		let control = std::iter::once(root)
+			.chain(surface.children(root).iter().copied())
+			.find(|&id| surface.props(id).accessible_name() == Some("Keep"))
+			.unwrap();
+		let square = surface.children(control)[0];
+		let &[_square, _focus, tick] = surface.children(square) else {
+			panic!("a ticked box is its square, its focus outline and the tick");
+		};
+		let tick = surface.frame(tick).unwrap();
+		assert_eq!(
+			(tick.x, tick.y, tick.width, tick.height),
+			(0.0, 0.0, 20.0, 20.0),
+			"{tick:?}"
+		);
 	}
 
 	/// The marks of short options and of picture tiles line up, whatever the
