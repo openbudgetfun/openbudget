@@ -26,13 +26,14 @@ use crate::api::guide::tools::current_month;
 use crate::api::guide::tools::month_arg;
 use crate::api::state::RoleLevel;
 
-pub(super) const TOOLS: [&str; 11] = [
+pub(super) const TOOLS: [&str; 12] = [
 	"list_entities",
 	"list_accounts",
 	"get_account",
 	"list_categories",
 	"list_envelopes",
 	"list_payees",
+	"list_unsorted",
 	"get_transaction",
 	"list_goals",
 	"list_recurring",
@@ -48,6 +49,7 @@ pub(super) async fn run(call: &Call<'_>, name: &str, args: &Value) -> Result<Val
 		"list_categories" => categories(call, args).await,
 		"list_envelopes" => envelopes(call, args).await,
 		"list_payees" => payees(call, args).await,
+		"list_unsorted" => unsorted(call, args).await,
 		"get_transaction" => {
 			let input = json!({ "transactionId": args["transactionId"] });
 			let mut view = register_call(call.state, call.user, "transaction", "get", &input).await?;
@@ -237,6 +239,20 @@ async fn payees(call: &Call<'_>, args: &Value) -> Result<Value, ApiError> {
 		.map(|payee| Value::Object(pick(payee, &["id", "name"])))
 		.collect();
 	Ok(json!({ "summaryText": format!("{} payee(s).", shown.len()), "payees": shown }))
+}
+
+/// Payments with no envelope, by payee: the app's own list. A page is short
+/// because each payee carries examples and a suggestion.
+async fn unsorted(call: &Call<'_>, args: &Value) -> Result<Value, ApiError> {
+	entity_arg(args)?;
+	let mut input = pick(args, &["entityId", "cursor", "limit"]);
+	input.entry("limit").or_insert(json!(20));
+	let mut found = register_call(call.state, call.user, "sorting", "list", &Value::Object(input)).await?;
+	found["summaryText"] = json!(format!(
+		"{} payment(s) to {} payee(s) have no envelope.",
+		found["entryCount"], found["groupCount"]
+	));
+	Ok(found)
 }
 
 async fn proposals(call: &Call<'_>, args: &Value) -> Result<Value, ApiError> {

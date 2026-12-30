@@ -206,6 +206,63 @@ async fn ready(api: &mut Fixture, waiting: bool) -> (WidgetTester, Navigation) {
 	(tester, navigation)
 }
 
+/// A suggestion to remember an envelope says what becomes of the rule the
+/// payee has now, before anyone presses the button.
+#[tokio::test]
+async fn a_suggested_envelope_says_which_rule_it_changes() {
+	LocalSet::new()
+		.run_until(async {
+			for (rule, said) in [
+				(
+					json!({"replacesRuleFor": "Fun"}),
+					"Later payments to TESCO go there too. This replaces your rule for Fun.",
+				),
+				(
+					json!({"turnsRuleOn": true}),
+					"Later payments to TESCO go there too. This turns your rule back on.",
+				),
+				(json!({}), "Later payments to TESCO go there too."),
+			] {
+				let mut payload = json!({
+					"entityId": "studio", "payeeId": "tesco", "envelopeId": "groceries",
+					"envelopeName": "Groceries", "name": "TESCO", "count": 14, "remember": true,
+					"reason": "You buy food there."
+				});
+				payload
+					.as_object_mut()
+					.unwrap()
+					.extend(rule.as_object().unwrap().clone());
+				let mut waiting = proposal("pending");
+				waiting["kind"] = json!("filePayments");
+				waiting["payloadJson"] = json!(payload.to_string());
+				waiting["summary"] = json!("Put 14 payments to TESCO in Groceries.");
+				let mut api = Fixture::new().await;
+				let (mut tester, _) = mount(
+					api.session.clone(),
+					Assistant {
+						entity_id: "studio".into(),
+					},
+				);
+				api.guide("entity/list", json!({"includeArchived": null}))
+					.await
+					.reply(json!([studio()]));
+				api.guide("agent/listConversations", json!({"entityId": "studio"}))
+					.await
+					.reply(json!([]));
+				api.guide(
+					"agent/listProposals",
+					json!({"entityId": "studio", "pendingOnly": true}),
+				)
+				.await
+				.reply(json!([waiting]));
+				api.guide("agent/getUsage", json!({})).await.reply(usage());
+				wait_for(&mut tester, said).await;
+				tester.find(&button("File 14 payments")).unwrap();
+			}
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn a_suggestion_changes_nothing_until_apply_and_its_move_can_be_undone() {
 	LocalSet::new()

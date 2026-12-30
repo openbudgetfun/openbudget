@@ -363,6 +363,10 @@ async fn tools_are_listed_by_level_and_forwarded_with_the_token() {
 		.unwrap();
 	assert_eq!(delete["annotations"]["destructiveHint"], true);
 	assert_eq!(delete["annotations"]["readOnlyHint"], false);
+	// Remembering an envelope writes over the payee's earlier rule.
+	let file = tools.iter().find(|tool| tool["name"] == "file_payments").unwrap();
+	assert_eq!(file["annotations"]["destructiveHint"], true);
+	assert!(file["description"].as_str().unwrap().contains("replaces the payee's earlier rule"));
 	assert!(delete["title"].is_string());
 	let list = tools
 		.iter()
@@ -1001,6 +1005,7 @@ async fn native_leptoskit_api_lkw_wire_and_mcp_spending_cuts_end_to_end() {
 			sales_tax_minor: None,
 			memo: None,
 			sort_order: 0,
+			filing: None,
 		}
 		.insert(&db)
 		.await

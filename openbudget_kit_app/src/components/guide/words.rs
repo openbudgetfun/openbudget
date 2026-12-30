@@ -18,6 +18,8 @@ pub(crate) fn tool(name: &str) -> &'static str {
 		"get_spending_summary" => En.guide_tool_get_spending_summary(),
 		"get_net_worth" => En.guide_tool_get_net_worth(),
 		"search_knowledge" => En.guide_tool_search_knowledge(),
+		"list_unsorted" => En.guide_tool_list_unsorted(),
+		"propose_file_payments" => En.guide_tool_propose_file_payments(),
 		"propose_move_money" => En.guide_tool_propose_move_money(),
 		"propose_transaction_tax_category" => En.guide_tool_propose_transaction_tax(),
 		"propose_envelope_tax_category" => En.guide_tool_propose_envelope_tax(),
@@ -65,7 +67,7 @@ mod tests {
 	/// `openbudget_kit_backend/src/api/guide/tools.rs`.
 	#[test]
 	fn labels_every_server_tool_with_its_own_words() {
-		const SERVER_TOOLS: [&str; 37] = [
+		const SERVER_TOOLS: [&str; 39] = [
 			"project_baseline", "forecast_project", "save_project", "compose_budget_view",
 			"ask_budget_question", "get_agent_ui_reference", "list_entities", "list_envelopes",
 			"search_transactions", "get_tax_report", "list_tax_categories", "search_knowledge",
@@ -75,7 +77,7 @@ mod tests {
 			"list_goal_templates", "plan_goal", "list_life_goals", "get_income_ideas",
 			"propose_set_goal", "list_imagine_ideas", "imagine_future", "estimate_take_home",
 			"propose_move_money", "propose_transaction_tax_category", "propose_envelope_tax_category",
-			"make_widget", "show_widget", "offer_screens",
+			"make_widget", "show_widget", "offer_screens", "list_unsorted", "propose_file_payments",
 		];
 		for name in SERVER_TOOLS {
 			assert_ne!(tool(name), En.guide_tool_unknown(), "{name}");

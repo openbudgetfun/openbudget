@@ -83,12 +83,14 @@ SPEC = json.loads((HERE / "legacy_columns.json").read_text())
 CHECK = (HERE / "validate.sql").read_text()
 # Native columns with no source field: what tax_countries() works out from a
 # restored tax profile, and the AI app that made a suggestion, which nobody
-# recorded back then and so stays empty.
+# recorded back then and so stays empty. An empty `filing` says the person
+# chose the envelope, and every restored line is theirs.
 ADDED = {
     ("entity", "tax_country_known"): "bool",
     ("tax_profile", "country_code"): "text",
     ("agent_proposal", "connection_id"): "text",
     ("agent_proposal", "app_name"): "text",
+    ("transaction_line", "filing"): "text",
 }
 BIND = {"ownerId", "userId", "postedBy", "setBy", "actorId", "invitedById"}
 ID = sql.Identifier

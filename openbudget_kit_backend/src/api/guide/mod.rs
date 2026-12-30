@@ -139,7 +139,7 @@ pub async fn dispatch(
 			Ok(Value::Array(rows.iter().map(proposals::json).collect()))
 		}
 		"applyProposal" => {
-			let row = proposals::apply(state, user_id, id_arg(args, "proposalId")?).await?;
+			let row = proposals::apply(state, user_id, id_arg(args, "proposalId")?, proposals::AppliedBy::Person).await?;
 			Ok(proposals::json(&row))
 		}
 		"dismissProposal" => {

@@ -1,10 +1,12 @@
 use super::feed::counted;
 use super::fx::Price;
 use super::*;
+use openbudget_db::BY_RULE;
 use openbudget_db::Journal;
 use openbudget_db::LedgerAccount;
 use openbudget_db::LedgerPeriodLock;
 use openbudget_db::NewAuditEvent;
+use openbudget_db::TAKEN_BACK;
 
 pub(super) fn posting(a: &Account) -> Result<()> {
 	// Older native accounts used "manual" for a transaction-backed balance.
@@ -81,6 +83,21 @@ impl Line {
 	}
 }
 
+/// How the one line an edit writes was filed, when it replaces one that
+/// OpenBudget filed. Changing something else leaves that as it was; clearing
+/// the envelope takes it back, and then the payee's rule does not fill it
+/// again.
+fn kept_filing(lines: &[Line], before: &[TransactionLine]) -> Option<String> {
+	let [was] = before else { return None };
+	let filing = was.filing.as_ref()?;
+	match lines {
+		[] if filing == TAKEN_BACK => Some(filing.clone()),
+		[line] if line.envelope == was.envelope_id => Some(filing.clone()),
+		[line] if line.envelope.is_none() => Some(TAKEN_BACK.to_owned()),
+		_ => None,
+	}
+}
+
 pub(super) fn new_header(
 	a: &Account,
 	date: Day,
@@ -122,6 +139,7 @@ pub(super) fn simple_line(t: &Transaction, env: Option<Id<Envelope>>) -> NewTran
 		sales_tax_minor: None,
 		memo: None,
 		sort_order: 0,
+		filing: None,
 	}
 }
 
@@ -178,6 +196,18 @@ impl Register {
 		} else {
 			return Ok(0);
 		};
+		self.event(t, lines, k, action).insert(&self.tx).await?;
+		Ok(1)
+	}
+	/// The entry in the history of the book `k` that says what `t` was
+	/// before a change.
+	pub(super) fn event(
+		&self,
+		t: &Transaction,
+		lines: &[TransactionLine],
+		k: Book,
+		action: &str,
+	) -> NewAuditEvent {
 		let before = json!({
 		"transaction": full_header(t),
 		"lines": lines.iter().map(transaction_line_json).collect::<Vec<_>>()
@@ -190,12 +220,17 @@ impl Register {
 			subject_id: Some(t.id.uuid()),
 			payload_json: json!({"before":before}).to_string(),
 		}
-		.insert(&self.tx)
-		.await?;
-		Ok(1)
 	}
-	async fn allocate(&self, a: &Account, t: &Transaction, mut lines: Vec<Line>) -> Result<()> {
+	/// Writes the lines of `t`. `before` is what an edit replaces.
+	async fn allocate(
+		&self,
+		a: &Account,
+		t: &Transaction,
+		mut lines: Vec<Line>,
+		before: &[TransactionLine],
+	) -> Result<()> {
 		let e = self.book(a.entity_id)?;
+		let mut filing = kept_filing(&lines, before);
 		if lines.is_empty() {
 			lines.push(Line {
 				amount: t.amount_minor,
@@ -206,9 +241,11 @@ impl Register {
 			&& lines[0].envelope.is_none()
 			&& a.on_budget
 			&& t.amount_minor < 0
+			&& filing.is_none()
 			&& let Some(pid) = t.payee_id
 		{
 			lines[0].envelope = self.matching(e.id, pid).await?;
+			filing = lines[0].envelope.map(|_| BY_RULE.to_owned());
 		}
 		if lines.iter().map(|l| i128::from(l.amount)).sum::<i128>() != i128::from(t.amount_minor) {
 			return Err(invalid("Transaction lines must sum exactly to amountMinor"));
@@ -279,6 +316,7 @@ impl Register {
 				sales_tax_minor: l.sales,
 				memo: l.memo,
 				sort_order: i as i32,
+				filing: filing.take(),
 			}
 			.insert(&self.tx)
 			.await?;
@@ -395,8 +433,8 @@ impl Register {
 			row.kind = self.kind_at(t, a.id, date).await?;
 			if material {
 				row.revision += self.audit(t, &stored, e.id, "transactionEdited").await?;
-				for l in stored {
-					l.destroy(&self.tx).await?;
+				for l in &stored {
+					l.clone().destroy(&self.tx).await?;
 				}
 			}
 			row.save(&self.tx).await?;
@@ -405,7 +443,7 @@ impl Register {
 			input.insert(&self.tx).await?
 		};
 		if material {
-			self.allocate(&a, &row, lines).await?
+			self.allocate(&a, &row, lines, &stored).await?
 		}
 		if let Some(t) = &old {
 			self.delta(t.account_id, -counted(t))

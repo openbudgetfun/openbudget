@@ -23,6 +23,7 @@ use self::fake::Bridge;
 use self::fake::HOST;
 use self::fake::holds;
 use self::fake::paid;
+use self::fake::paid_to;
 use super::*;
 
 const KEY: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
@@ -50,6 +51,7 @@ macro_rules! every_scenario {
 			a_claimed_token_is_kept_when_the_person_closes_the_page,
 			the_person_says_what_each_account_is_and_confirms_one_they_have,
 			reading_the_same_payments_twice_adds_nothing,
+			a_usual_payee_is_filed_and_the_rest_waits_without_a_bank_category,
 			one_bad_account_or_failed_bank_stops_no_other,
 			two_currencies_are_never_added_together,
 			at_most_twelve_requests_a_day,

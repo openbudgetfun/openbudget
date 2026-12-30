@@ -5,6 +5,7 @@
 //! database production uses.
 
 mod scenarios;
+mod sorting;
 
 #[cfg(feature = "history-rehearsal")]
 mod postgres;
@@ -58,6 +59,19 @@ macro_rules! every_scenario {
 			a_difference_is_explained_and_never_made_up_without_asking,
 			a_bank_only_connects_by_itself_where_it_works_for_this_person,
 			a_new_servers_first_lists_can_all_be_asked_for_at_once,
+			a_payee_always_in_one_envelope_is_filed_as_it_arrives,
+			a_mixed_payee_waits_for_the_person,
+			a_missing_envelope_or_a_rule_turned_off_stops_filing,
+			a_late_bank_change_keeps_a_filed_payment_in_place,
+			what_was_filed_can_be_taken_back,
+			what_is_settled_some_other_way_is_never_filed,
+			a_reconciled_payment_is_sorted_without_unlocking_it,
+			what_an_app_filed_is_not_the_persons_choice,
+			a_rule_for_a_hidden_envelope_files_nothing,
+			days_are_counted_by_the_calendar,
+			another_budget_and_a_viewer_change_nothing,
+			the_list_groups_every_account_by_payee,
+			two_thousand_payments_are_sorted_at_once,
 		);
 	};
 }

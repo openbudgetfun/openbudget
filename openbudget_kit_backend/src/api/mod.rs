@@ -70,6 +70,7 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"payee",
 	"transaction",
 	"transactionRule",
+	"sorting",
 	"recurringTransaction",
 	"report",
 	"fxRate",
@@ -259,7 +260,7 @@ pub(crate) async fn dispatch_rpc(
 		// Core budgeting, accounts, register, transfers, rules, recurring, reports, FX
 		(
 			"entity" | "member" | "userSettings" | "settings" | "account" | "category" | "envelope"
-			| "envelopeGoal" | "budget" | "payee" | "transaction" | "transactionRule"
+			| "envelopeGoal" | "budget" | "payee" | "transaction" | "transactionRule" | "sorting"
 			| "recurringTransaction" | "report" | "fxRate",
 			_,
 		) => boxed(|| budget::dispatch(&state, endpoint, &method, &headers, &body))

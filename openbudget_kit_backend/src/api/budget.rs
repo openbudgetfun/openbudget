@@ -23,6 +23,7 @@ pub(crate) use household::list_entities;
 pub(crate) use household::month_for;
 pub(crate) use household::remove as household_remove;
 pub(crate) use register::call as register_call;
+pub(crate) use register::file_by_app;
 pub(crate) use register::remove_transaction;
 pub(crate) use register::verify::nightly as nightly_balance_check;
 pub(crate) use removal::Removal;
@@ -231,6 +232,9 @@ pub struct TransactionLineWire {
 	pub sales_tax_minor: Option<i64>,
 	pub memo: Option<String>,
 	pub sort_order: i32,
+	/// How OpenBudget chose the envelope, when the person did not.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub filing: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -429,6 +433,7 @@ pub fn transaction_line_json(l: &TransactionLine) -> TransactionLineWire {
 		sales_tax_minor: l.sales_tax_minor,
 		memo: l.memo.clone(),
 		sort_order: l.sort_order,
+		filing: l.filing.clone(),
 	}
 }
 

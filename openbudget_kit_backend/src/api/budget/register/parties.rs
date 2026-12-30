@@ -1,6 +1,6 @@
 use super::*;
-type Pid = Id<Payee>;
-type Env = Id<Envelope>;
+pub(super) type Pid = Id<Payee>;
+pub(super) type Env = Id<Envelope>;
 pub(super) async fn payee(db: &impl Read, k: Pid) -> Result<Payee> {
 	Payee::query()
 		.filter(|p| p.id.eq(k))
@@ -295,7 +295,8 @@ impl Register {
 				.all(tx)
 				.await?
 			{
-				let Some(env) = l.envelope_id else { continue };
+				// Only what the person chose points to a rule.
+				let Some(env) = l.envelope_id.filter(|_| l.filing.is_none()) else { continue };
 				let size = l.amount_minor.unsigned_abs();
 				let entry = largest.entry(l.transaction_id).or_insert((size, env));
 				if size > entry.0 {

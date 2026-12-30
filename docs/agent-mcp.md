@@ -156,7 +156,7 @@ The server is stateless and speaks two eras of MCP on the same URL:
 - `2025-11-25`, `2025-06-18`, `2025-03-26` and `2024-11-05`: `initialize`
   negotiates the version as before.
 
-The catalog defines 74 tools, 7 prompts (`money_guide`, `monthly_check_in`,
+The catalog defines 77 tools, 7 prompts (`money_guide`, `monthly_check_in`,
 `cut_spending`, `record_spending`, `tidy_transactions`, `debt_overview`,
 `tax_year_check`) and 64 embedded resources: the Money guide rules
 (`openbudget://guide/rules`), the never-suggest list and every knowledge card
@@ -270,6 +270,18 @@ Codes are signed, not stored.
 This makes an app stop and show what it is about to do. It does not prove that
 the person said yes: an app could send the code back by itself. Someone who
 wants every change to wait for them can connect the app at the suggest level.
+
+### Whose choice an envelope is
+
+OpenBudget learns where a payee's payments go from the envelopes a person
+chooses. An envelope set with `create_transaction` or `update_transaction` counts
+as the person's choice, because it is what they told the app to write down.
+
+`file_payments`, and `apply_proposal` on a suggestion to file payments, are for
+sorting many payments at once. What they file is marked `app` in the line's
+`filing`, OpenBudget does not learn from it, and the person can take it back. A
+payment the person already took back is skipped. With `remember`, they also save a
+rule for the payee, which replaces an earlier one.
 
 ### Tax category codes
 

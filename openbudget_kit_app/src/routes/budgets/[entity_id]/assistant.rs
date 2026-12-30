@@ -2071,6 +2071,20 @@ fn proposal_card(
 				}
 			}
 		}
+		Some(AgentProposalPayload::FilePayments(change)) => {
+			apply_label = En.guide_file_payments_apply(change.count);
+			reason = change.reason.clone();
+			caption = change.remember.then(|| match &change.replaces_rule_for {
+				Some(envelope) => En.guide_file_payments_replaces(&change.name, envelope),
+				None if change.turns_rule_on => En.guide_file_payments_turns_on(&change.name),
+				None => En.guide_file_payments_remember(&change.name),
+			});
+			rows = rows.child(change_row(
+				&En.guide_file_payments_row(&change.name, change.count),
+				En.guide_file_payments_now(),
+				&change.envelope_name,
+			));
+		}
 		Some(AgentProposalPayload::SetEnvelopeTaxCategory(change)) => {
 			reason = change.reason.clone();
 			let found = months

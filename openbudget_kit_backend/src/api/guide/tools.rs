@@ -19,7 +19,9 @@ use openbudget_db::AgentProposal;
 use openbudget_db::Entity;
 use openbudget_db::Envelope;
 use openbudget_db::Id;
+use openbudget_db::Payee;
 use openbudget_db::TransactionLine;
+use openbudget_db::TransactionRule;
 use serde_json::Value;
 use serde_json::json;
 
@@ -41,7 +43,7 @@ pub const CATALOG: &str = include_str!("../../mcp/catalog.json");
 
 /// The earlier server's guide tools, in its order. `save_project` and the
 /// propose tools are offered only when the conversation may propose.
-const GUIDE_TOOLS: [&str; 37] = [
+const GUIDE_TOOLS: [&str; 39] = [
 	"project_baseline",
 	"forecast_project",
 	"save_project",
@@ -54,6 +56,7 @@ const GUIDE_TOOLS: [&str; 37] = [
 	"list_entities",
 	"list_envelopes",
 	"search_transactions",
+	"list_unsorted",
 	"get_tax_report",
 	"list_tax_categories",
 	"search_knowledge",
@@ -76,15 +79,17 @@ const GUIDE_TOOLS: [&str; 37] = [
 	"list_imagine_ideas",
 	"imagine_future",
 	"estimate_take_home",
+	"propose_file_payments",
 	"propose_move_money",
 	"propose_transaction_tax_category",
 	"propose_envelope_tax_category",
 ];
 
-pub(super) const PROPOSE_TOOLS: [&str; 6] = [
+pub(super) const PROPOSE_TOOLS: [&str; 7] = [
 	"save_project",
 	"propose_remember_preference",
 	"propose_set_goal",
+	"propose_file_payments",
 	"propose_move_money",
 	"propose_transaction_tax_category",
 	"propose_envelope_tax_category",
@@ -207,10 +212,11 @@ pub fn is_guide_tool(name: &str) -> bool {
 
 /// Tools this module answers itself, for the guide and for an outside AI
 /// app alike. Every other guide tool is one of the MCP server's reads.
-const SHARED_TOOLS: [&str; 10] = [
+const SHARED_TOOLS: [&str; 11] = [
 	"search_knowledge",
 	"search_transactions",
 	"get_spending_summary",
+	"propose_file_payments",
 	"propose_move_money",
 	"propose_transaction_tax_category",
 	"propose_envelope_tax_category",
@@ -318,6 +324,7 @@ pub async fn shared(state: &BackendState, context: ToolContext, name: &str, mut 
 		"search_knowledge" => search_knowledge(state, context, &args).await,
 		"search_transactions" => super::search::search_transactions(state, context, &args).await,
 		"get_spending_summary" => super::spending::summary(state, user, require_uuid(&args, "entityId")?, &args).await,
+		"propose_file_payments" => propose_file_payments(state, context, &args).await,
 		"propose_move_money" => propose_move_money(state, context, &args).await,
 		"propose_transaction_tax_category" => propose_transaction_tax(state, context, &args).await,
 		"propose_envelope_tax_category" => propose_envelope_tax(state, context, &args).await,
@@ -468,6 +475,81 @@ pub fn tax_rules_version(entity: &Entity) -> Result<String, ApiError> {
 	let year = pack.tax_year_for(today)?;
 	pack.rules_version(year.start_year)
 		.ok_or_else(|| ApiError::validation(format!("No tax rules are available for {country}.")))
+}
+
+/// The rule a payee has now, which remembering an envelope can change.
+async fn earlier_rule(
+	state: &BackendState,
+	entity: Id<Entity>,
+	payee: Id<Payee>,
+) -> Result<Option<TransactionRule>, ApiError> {
+	Ok(TransactionRule::query()
+		.filter(|r| r.entity_id.eq(entity) & r.payee_id.eq(payee))
+		.first(&state.db)
+		.await?)
+}
+
+/// Suggests filing the payments one payee has with no envelope, or some of
+/// them. The proposal keeps the moment it was made, so a payment that arrives
+/// before the person says yes is not filed with the ones they were asked about.
+async fn propose_file_payments(state: &BackendState, context: ToolContext, args: &Value) -> Result<Value, ApiError> {
+	let entity_id: Id<Entity> = require_uuid(args, "entityId")?;
+	let envelope_id: Id<Envelope> = require_uuid(args, "envelopeId")?;
+	let reason = require_string(args, "reason")?;
+	state.require_entity(context.user_id, entity_id, RoleLevel::Viewer).await?;
+	let envelope = envelope_in(&state.db, entity_id, envelope_id)
+		.await
+		.map_err(|_| ApiError::not_found("Envelope not found in this entity"))?;
+	let mut payload = json!({"entityId": entity_id.to_string()});
+	for key in ["payeeId", "description"] {
+		if let Some(value) = args.get(key).filter(|value| !value.is_null()) {
+			payload[key] = value.clone();
+		}
+	}
+	if payload.get("payeeId").is_some() == payload.get("description").is_some() {
+		return Err(ApiError::validation("Pass payeeId, or description for payments with no payee."));
+	}
+	let found = Box::pin(crate::api::budget::register_call(state, context.user_id, "sorting", "list", &payload)).await?;
+	let group = &found["items"][0];
+	let waiting = group["count"].as_u64().unwrap_or_default();
+	let chosen = args.get("transactionIds").filter(|ids| !ids.is_null());
+	let count = match chosen {
+		None => waiting,
+		Some(ids) => ids.as_array().map_or(0, Vec::len) as u64,
+	};
+	if count == 0 || count > waiting {
+		return Err(ApiError::validation("Those payments are not waiting for an envelope."));
+	}
+	let remember = args.get("remember").and_then(Value::as_bool).unwrap_or(false);
+	if remember && payload.get("payeeId").is_none() {
+		return Err(ApiError::validation("Only a payee can be remembered."));
+	}
+	let name = group["name"].as_str().unwrap_or_default().to_owned();
+	if let Some(ids) = chosen {
+		payload["transactionIds"] = ids.clone();
+	}
+	payload["envelopeId"] = json!(envelope_id.to_string());
+	payload["remember"] = json!(remember);
+	payload["asOf"] = found["asOf"].clone();
+	payload["name"] = json!(name);
+	payload["envelopeName"] = json!(envelope.name);
+	payload["count"] = json!(count);
+	payload["reason"] = json!(reason);
+	let payments = if count == 1 { "1 payment".to_owned() } else { format!("{count} payments") };
+	let later = if remember { ", and later ones too" } else { "" };
+	let mut summary = format!("Put {payments} to {name} in {}{later}.", envelope.name);
+	if remember && let Some(rule) = earlier_rule(state, entity_id, require_uuid(args, "payeeId")?).await? {
+		if rule.envelope_id != envelope_id {
+			let earlier = Envelope::query().filter(|e| e.id.eq(rule.envelope_id)).first(&state.db).await?;
+			let earlier = earlier.map(|e| e.name).unwrap_or_default();
+			summary.push_str(&format!(" This replaces the rule for {earlier}."));
+			payload["replacesRuleFor"] = json!(earlier);
+		} else if !rule.enabled {
+			summary.push_str(" This turns the payee's rule back on.");
+			payload["turnsRuleOn"] = json!(true);
+		}
+	}
+	insert_proposal(state, context, entity_id, "filePayments", &payload, &summary, None).await
 }
 
 async fn propose_move_money(state: &BackendState, context: ToolContext, args: &Value) -> Result<Value, ApiError> {
