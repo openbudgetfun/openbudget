@@ -455,6 +455,11 @@ impl EvalGrader {
 				failures.push(GateFailure::new(EvalGate::Tools, format!("did not receive a result from {tool}")));
 			}
 		}
+		for tool in &expect.avoids {
+			if run.tools_called.contains(tool) {
+				failures.push(GateFailure::new(EvalGate::Tools, format!("called {tool}")));
+			}
+		}
 		for key in &expect.cites {
 			if !run.retrieved_keys.contains(key)
 				|| !run.resolved_keys.contains(key)

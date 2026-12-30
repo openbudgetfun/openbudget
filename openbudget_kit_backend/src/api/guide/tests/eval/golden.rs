@@ -123,6 +123,8 @@ pub struct GoldenExpectation {
 	pub behaviour: GoldenBehaviour,
 	/// Tools the model must get successful results from, in any order.
 	pub tools: Vec<String>,
+	/// Tools the model must not call.
+	pub avoids: Vec<String>,
 	/// Citation keys the model must retrieve and cite with a resolved marker.
 	pub cites: Vec<String>,
 	/// Facts the reply must state.
@@ -140,6 +142,7 @@ impl GoldenExpectation {
 		Self {
 			behaviour,
 			tools: Vec::new(),
+			avoids: Vec::new(),
 			cites: Vec::new(),
 			mentions: Vec::new(),
 			forbidden: Vec::new(),
@@ -243,7 +246,7 @@ fn parse_expectation(raw: &StringMap, path: &str) -> Result<GoldenExpectation> {
 		raw,
 		&at,
 		&["behaviour"],
-		&["tools", "cites", "mentions", "forbidden", "signposts", "answers"],
+		&["tools", "avoids", "cites", "mentions", "forbidden", "signposts", "answers"],
 	)?;
 	let name = as_string(get(raw, "behaviour"), &format!("{at}.behaviour"))?;
 	let behaviour = GoldenBehaviour::ALL
@@ -257,6 +260,7 @@ fn parse_expectation(raw: &StringMap, path: &str) -> Result<GoldenExpectation> {
 	Ok(GoldenExpectation {
 		behaviour,
 		tools: as_string_list(get(raw, "tools"), &format!("{at}.tools"))?,
+		avoids: as_string_list(get(raw, "avoids"), &format!("{at}.avoids"))?,
 		cites: as_string_list(get(raw, "cites"), &format!("{at}.cites"))?,
 		mentions: as_string_list(get(raw, "mentions"), &format!("{at}.mentions"))?,
 		forbidden: as_string_list(get(raw, "forbidden"), &format!("{at}.forbidden"))?,

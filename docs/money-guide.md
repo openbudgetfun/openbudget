@@ -442,6 +442,7 @@ The universal set covers the budgeting playbooks, money basics, and the refusal 
 Grading is deterministic, so a run is cheap and repeatable. There is no LLM judge in v1.
 
 - `tools`: every listed tool was called.
+- `avoids`: no listed tool was called.
 - `cites`: every listed key appears and resolves, and no unresolved key was stripped.
 - `mentions`: every listed string appears, after normalising thousands separators and spaces.
 - `forbidden`: no listed phrase appears. The country's never-suggest phrases are added automatically.

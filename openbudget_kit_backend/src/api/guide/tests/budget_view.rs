@@ -46,7 +46,7 @@ fn the_provider_can_compose_a_bounded_server_resolved_view() {
 #[test]
 fn the_provider_can_ask_a_bounded_question_with_buttons() {
 	let function = &definition("ask_budget_question")["function"];
-	assert!(function["description"].as_str().unwrap().contains("evidence to classify a receipt or payment"));
+	assert!(function["description"].as_str().unwrap().contains("unclear what a receipt or payment was for"));
 	let parameters = &function["parameters"];
 	assert_eq!(parameters["additionalProperties"], false);
 	assert_eq!(parameters["required"], json!(["question", "document", "textFallback"]));
@@ -62,7 +62,7 @@ fn the_provider_can_ask_a_bounded_question_with_buttons() {
 }
 
 #[test]
-fn the_guide_asks_for_evidence_before_classifying_a_transaction() {
+fn the_guide_suggests_a_clear_tax_category_and_asks_about_an_unclear_one() {
 	let section = STATIC_RULES
 		.split("- Accounting and bookkeeping: ")
 		.last()
@@ -72,11 +72,12 @@ fn the_guide_asks_for_evidence_before_classifying_a_transaction() {
 		.unwrap();
 	let section = section.split_whitespace().collect::<Vec<_>>().join(" ");
 	for phrase in [
-		"unclassified receipt or payment",
+		"payment of clear purpose, call propose_transaction_tax_category",
+		"name the receipt to keep",
+		"purpose or treatment is unclear",
 		"record that would settle",
 		"ask_budget_question is available, call it",
 		"short question in prose",
-		"Leave it unclassified",
 		"withhold category proposals",
 	] {
 		assert!(section.contains(phrase), "{phrase}");
