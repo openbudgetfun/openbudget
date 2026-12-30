@@ -56,6 +56,7 @@ use crate::routes::InboxReceipts;
 use crate::routes::Invoices;
 use crate::routes::Login;
 use crate::routes::Navigation;
+use crate::routes::Notifications;
 use crate::routes::Payees;
 use crate::routes::Recurring;
 use crate::routes::Route as AppRoute;
@@ -614,6 +615,13 @@ fn destinations(
 						PINK,
 					))
 					.child(tile(
+						En.inbox_title(),
+						En.inbox_tile(),
+						Notifications::new(id()).into(),
+						Icon::Bell,
+						GRAPE,
+					))
+					.child(tile(
 						En.payees_title(),
 						En.payees_tile_description(),
 						Payees::new(id()).into(),
@@ -735,6 +743,7 @@ fn destinations(
 					),
 					Post::new(id()),
 				))
+				.child(navigation_row(navigation, En.inbox_title(), Notifications::new(id())))
 				.child(navigation_row(navigation, En.payees_title(), Payees::new(id())))
 				.child(navigation_row(navigation, En.rules_title(), Rules::new(id()))),
 		)
@@ -1412,7 +1421,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 	});
 
 	let notes_open = remember_keyed(&(key.clone(), "release-notes"), || false);
-	let people_open = remember_keyed(&(key.clone(), "people"), || false);
+	let people_open = remember_keyed(&(key.clone(), "people"), people::take_open);
 	let private_open = remember_keyed(&(key.clone(), "private-mode"), || false);
 
 	let content = View()

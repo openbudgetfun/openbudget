@@ -1,6 +1,7 @@
 //! What is told, to whom, and that it is told once. Time is always an
 //! argument, and what a test makes is dated by it: none reads today's date.
 
+mod inbox;
 #[cfg(feature = "history-rehearsal")]
 mod postgres;
 

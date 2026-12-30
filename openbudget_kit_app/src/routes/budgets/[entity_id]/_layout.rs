@@ -30,6 +30,7 @@ pub fn Layout(route: &Route, navigation: &Navigation, children: Children) -> Ele
 	live::watch(&session, navigation, &entity_id, move || {
 		nav.replace(crate::routes::Budgets::new())
 	});
+	crate::services::unread::keep_up(&session);
 	let entity = session.budget_entity(&entity_id);
 	if live::observe(&entity_id, &session.generation(), Area::Header, false) == LiveUpdate::Refresh
 	{

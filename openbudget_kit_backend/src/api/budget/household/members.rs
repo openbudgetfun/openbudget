@@ -7,6 +7,11 @@
 //! token; only its SHA-256 hash is stored, it works once, and it expires
 //! after seven days. With an email it can only be accepted by an account
 //! that signed in with that address.
+//!
+//! An invitation is also opened by its id, which is no secret: that is how
+//! the app opens one from a notification. So by id it exists only for an
+//! account that has proved its address, and anyone else gets the answer of
+//! an id that was never used. One without an email opens by its link alone.
 
 use std::collections::HashMap;
 use std::collections::HashSet;
@@ -443,16 +448,83 @@ pub(super) async fn revoke_invite(
 		.await
 }
 
-/// Finds an open invite by its token. A used, cancelled, expired or unknown
-/// token is the same "not found", so a token cannot be probed.
-async fn open_invite(conn: &impl openbudget_db::Read, token: &str) -> Result<EntityInvite, ApiError> {
-	let hash = hash_token(token);
-	EntityInvite::query()
-		.filter(|i| i.token_hash.eq(hash))
-		.first(conn)
-		.await?
+/// How a call names an invite: by the secret in its link, or by its id.
+enum Named {
+	Token(String),
+	Id(Id<EntityInvite>),
+}
+
+impl Named {
+	fn from(args: &Args<'_>) -> Result<Self, ApiError> {
+		if !args.has("token")
+			&& let Some(id) = args.opt_id("inviteId")?
+		{
+			return Ok(Self::Id(id));
+		}
+		args.str("token").map(|token| Self::Token(token.to_owned()))
+	}
+}
+
+fn no_invite() -> ApiError {
+	ApiError::not_found("Invite not found")
+}
+
+/// Whether `invite` was sent to one of `emails`, an account's verified ones.
+fn is_sent_to(invite: &EntityInvite, emails: &HashSet<String>) -> bool {
+	invite.email.as_ref().is_some_and(|email| emails.contains(email))
+}
+
+/// Finds an open invite. A used, cancelled, expired or unknown one is the
+/// same "not found", so a token cannot be probed. By id, so is one that was
+/// not sent to any of `emails`.
+async fn open_invite(
+	conn: &impl openbudget_db::Read,
+	named: &Named,
+	emails: &HashSet<String>,
+) -> Result<EntityInvite, ApiError> {
+	let invites = EntityInvite::query();
+	let found = match named {
+		Named::Token(token) => {
+			let hash = hash_token(token);
+			invites.filter(|i| i.token_hash.eq(hash)).first(conn).await?
+		}
+		Named::Id(id) => invites
+			.filter(|i| i.id.eq(*id))
+			.first(conn)
+			.await?
+			.filter(|invite| is_sent_to(invite, emails)),
+	};
+	found
 		.filter(|invite| is_open(invite, leptoskit_db::now()))
-		.ok_or_else(|| ApiError::not_found("Invite not found"))
+		.ok_or_else(no_invite)
+}
+
+/// Those of `invites` that `user_id` could open by id now.
+pub(crate) async fn open_to(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+	invites: Vec<Id<EntityInvite>>,
+) -> Result<HashSet<Id<EntityInvite>>, ApiError> {
+	if invites.is_empty() {
+		return Ok(HashSet::new());
+	}
+	let emails = emails_of(state, user_id).await?;
+	let now = leptoskit_db::now();
+	let mut open = EntityInvite::query()
+		.filter(|i| i.id.in_list(invites))
+		.all(&state.db)
+		.await?;
+	open.retain(|invite| is_open(invite, now) && is_sent_to(invite, &emails));
+	let budgets = open.iter().map(|invite| invite.entity_id).collect::<Vec<_>>();
+	let here: HashSet<_> = Entity::query()
+		.filter(|e| e.id.in_list(budgets) & e.archived_at.is_null())
+		.all(&state.db)
+		.await?
+		.into_iter()
+		.map(|entity| entity.id)
+		.collect();
+	open.retain(|invite| here.contains(&invite.entity_id));
+	Ok(open.into_iter().map(|invite| invite.id).collect())
 }
 
 pub(super) async fn preview_invite(
@@ -460,12 +532,19 @@ pub(super) async fn preview_invite(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<InvitePreviewWire, ApiError> {
-	let invite = open_invite(&state.db, args.str("token")?).await?;
+	let named = Named::from(args)?;
+	let emails = match named {
+		Named::Token(_) => HashSet::new(),
+		Named::Id(_) => emails_of(state, user_id).await?,
+	};
+	let invite = open_invite(&state.db, &named, &emails).await?;
 	let entity = Entity::query()
 		.filter(|e| e.id.eq(invite.entity_id))
 		.first(&state.db)
 		.await?
-		.ok_or_else(|| ApiError::not_found("Invite not found"))?;
+		// By id, what could not be accepted is not shown either.
+		.filter(|e| e.archived_at.is_none() || matches!(named, Named::Token(_)))
+		.ok_or_else(no_invite)?;
 	let role = access::role_of(&state.db, &entity, user_id).await?;
 	let invited_by = match invite.invited_by_id {
 		Some(inviter) => labels_of(state, vec![inviter]).await?.remove(&inviter),
@@ -486,7 +565,7 @@ pub(super) async fn accept_invite(
 	user_id: Id<AuthAccount>,
 	args: &Args<'_>,
 ) -> Result<EntityWire, ApiError> {
-	let token = args.str("token")?.to_owned();
+	let named = Named::from(args)?;
 	let emails = emails_of(state, user_id).await?;
 	let (entity, told) = state
 		.db
@@ -494,14 +573,14 @@ pub(super) async fn accept_invite(
 			// Entity first, then the invite, as entity deletion (whose cascade
 			// reaches the invite) and revocation take them; the invite is read
 			// again once both are held.
-			let seen = open_invite(tx, &token).await?;
+			let seen = open_invite(tx, &named, &emails).await?;
 			let entity = locks::entity(tx, seen.entity_id, locks::Mode::NoKeyUpdate, locks::Actor::System)
 				.await
 				.map_err(|e| access::as_missing(e, "Invite not found"))?;
 			locks::rows_in(tx, "entity_invite", entity.id, &[seen.id.uuid()], locks::Mode::Update).await?;
-			let invite = open_invite(tx, &token).await?;
+			let invite = open_invite(tx, &named, &emails).await?;
 			if invite.id != seen.id || entity.archived_at.is_some() {
-				return Err(ApiError::not_found("Invite not found"));
+				return Err(no_invite());
 			}
 			// Someone who already belongs keeps their role, and the invite
 			// stays open for the person it was meant for.
@@ -515,11 +594,12 @@ pub(super) async fn accept_invite(
 				.count(tx)
 				.await?;
 			if members + 1 >= MAX_MEMBERS {
-				return Err(ApiError::validation("This budget is full."));
+				return Err(match named {
+					Named::Token(_) => ApiError::validation("This budget is full."),
+					Named::Id(_) => no_invite(),
+				});
 			}
-			if let Some(email) = &invite.email
-				&& !emails.contains(email)
-			{
+			if invite.email.is_some() && !is_sent_to(&invite, &emails) {
 				return Err(ApiError::forbidden(
 					"This invitation is for another email address.",
 				));
@@ -539,6 +619,7 @@ pub(super) async fn accept_invite(
 				.set(|i| i.accepted_by_id, Some(user_id))
 				.run(tx)
 				.await?;
+			notifications::inbox::answered(tx, user_id, invite.id).await?;
 			let event = Event::Joined { member: member.id };
 			let told = notifications::record_for(tx, &entity, event, For::One(entity.owner_id), now).await?;
 			Ok::<_, ApiError>((entity, told))

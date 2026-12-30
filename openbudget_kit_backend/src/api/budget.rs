@@ -22,6 +22,7 @@ pub(crate) use household::call as household_call;
 pub(crate) use household::list_entities;
 pub(crate) use household::held_entity;
 pub(crate) use household::month_for;
+pub(crate) use household::open_to;
 pub(crate) use household::people_with;
 pub(crate) use household::plan_changes;
 pub(crate) use register::arrived_unsorted;

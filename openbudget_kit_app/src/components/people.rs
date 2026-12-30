@@ -94,6 +94,20 @@ struct Sheet {
 	editing: RwSignal<Option<String>>,
 }
 
+thread_local! {
+	/// Whether Settings opens with the sheet up, once.
+	static OPEN_NEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Opens the sheet over Settings the next time that screen opens.
+pub(crate) fn open_next() {
+	OPEN_NEXT.set(true);
+}
+
+pub(crate) fn take_open() -> bool {
+	OPEN_NEXT.take()
+}
+
 /// The Settings section that opens the sheet.
 pub(crate) fn section(open: RwSignal<bool>) -> Element {
 	View()

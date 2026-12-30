@@ -75,6 +75,7 @@ pub(in crate::api) mod creators {
 }
 
 pub(crate) use changes::plan_changes;
+pub(crate) use members::open_to;
 pub(crate) use members::people_with;
 pub(crate) use plan::month_for;
 

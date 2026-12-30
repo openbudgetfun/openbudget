@@ -119,7 +119,63 @@ pub struct NotificationChoice {
 	pub chosen: bool,
 }
 
+/// One thing the signed-in person was told, by topic and ids. What it says
+/// is looked up from the topic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Notification {
+	pub id: String,
+	pub topic: NotificationTopic,
+	/// The budget it is about. None for an invitation to one the person does
+	/// not belong to yet.
+	pub entity_id: Option<String>,
+	/// That budget's name, for a list that covers several.
+	pub entity_name: Option<String>,
+	/// The bill, notice, envelope, connection, invitation or member it is
+	/// about. None once a bill or an envelope is gone.
+	pub subject_id: Option<String>,
+	pub created_at: String,
+	pub read: bool,
+}
+
+/// What the signed-in person was told and may still know, newest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotificationInbox {
+	pub items: Vec<Notification>,
+	/// How many of `items` are unread.
+	pub unread: u32,
+}
+
 impl Client {
+	/// What the person was told and may still know.
+	pub async fn notifications(&self, token: &str) -> Result<NotificationInbox, Error> {
+		self.call("notification", "list", &json!({}), Some(token)).await
+	}
+
+	/// How many notifications are unread.
+	pub async fn unread_notifications(&self, token: &str) -> Result<u32, Error> {
+		self.call("notification", "getUnread", &json!({}), Some(token))
+			.await
+	}
+
+	/// Marks one read, and answers how many are left.
+	pub async fn mark_notification_read(&self, token: &str, id: &str) -> Result<u32, Error> {
+		self.call("notification", "markRead", &json!({"id": id}), Some(token))
+			.await
+	}
+
+	/// Marks every one read up to `newest`, the newest the person has seen,
+	/// and answers how many are left.
+	pub async fn mark_notifications_read(&self, token: &str, newest: &str) -> Result<u32, Error> {
+		self.call(
+			"notification",
+			"markAllRead",
+			&json!({"id": newest}),
+			Some(token),
+		)
+		.await
+	}
+
 	/// Every switch, in the order they are listed.
 	pub async fn notification_choices(
 		&self,

@@ -38,6 +38,8 @@ pub struct Notification {
 	/// `bill:<budget>:2026-12-31`.
 	pub event_key: String,
 	pub created_at: Timestamp,
+	/// When they read it. None until they do.
+	pub read_at: Option<Timestamp>,
 }
 
 /// Whether one person wants one kind of notification. No row until they say.

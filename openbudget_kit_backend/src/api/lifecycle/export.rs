@@ -1523,7 +1523,7 @@ pub(crate) const ACCOUNT_SECTIONS: &[Section] = &[
 		key: "notifications",
 		table: "notification",
 		scope: Scope::Person,
-		columns: &[("entity_id", I), ("topic", T), ("subject_id", I), ("created_at", W)],
+		columns: &[("entity_id", I), ("topic", T), ("subject_id", I), ("created_at", W), ("read_at", W)],
 	},
 	// Which model the person's own guide provider uses: never its key.
 	Section {
