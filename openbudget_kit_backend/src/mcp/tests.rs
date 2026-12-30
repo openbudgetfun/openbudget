@@ -295,6 +295,7 @@ async fn legacy_and_stateless_clients_get_the_money_guide() {
 	assert!(instructions.contains("Start with list_entities"));
 	assert!(instructions.contains("This connection is read only"));
 	assert!(!instructions.contains("full control"));
+	assert!(!instructions.contains(&CATALOG_DATA.instructions.ask_which));
 
 	let (status, _, body) = post(
 		&router,
@@ -325,12 +326,9 @@ async fn legacy_and_stateless_clients_get_the_money_guide() {
 			.unwrap()
 			.contains(&json!("2025-11-25"))
 	);
-	assert!(
-		body["result"]["instructions"]
-			.as_str()
-			.unwrap()
-			.contains("This connection has full control")
-	);
+	let instructions = body["result"]["instructions"].as_str().unwrap();
+	assert!(instructions.contains("This connection has full control"));
+	assert!(instructions.contains(&CATALOG_DATA.instructions.ask_which));
 }
 
 #[tokio::test]
@@ -363,6 +361,8 @@ async fn tools_are_listed_by_level_and_forwarded_with_the_token() {
 		.unwrap();
 	assert_eq!(delete["annotations"]["destructiveHint"], true);
 	assert_eq!(delete["annotations"]["readOnlyHint"], false);
+	let update = tools.iter().find(|tool| tool["name"] == "update_transaction").unwrap();
+	assert!(update["description"].as_str().unwrap().contains("ask which one before calling this"));
 	// Remembering an envelope writes over the payee's earlier rule.
 	let file = tools.iter().find(|tool| tool["name"] == "file_payments").unwrap();
 	assert_eq!(file["annotations"]["destructiveHint"], true);
