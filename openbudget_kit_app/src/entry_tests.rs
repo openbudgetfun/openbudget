@@ -416,6 +416,12 @@ async fn a_reset_says_why_a_code_failed_then_signs_in_with_the_new_password() {
 
 			type_in(&mut tester, "New password", "a much longer passphrase");
 			tester.tap(&button("Change password")).unwrap();
+			api.next().await.hang_up();
+			wait_for(&mut tester, UNREACHABLE).await;
+			assert!(!api.session.is_signed_in());
+			api.quiet().await;
+
+			tester.tap(&button("Change password")).unwrap();
 			api.next().await.reply(json!({"ok": false}));
 			wait_for(&mut tester, UNANSWERED).await;
 			assert!(!api.session.is_signed_in());
