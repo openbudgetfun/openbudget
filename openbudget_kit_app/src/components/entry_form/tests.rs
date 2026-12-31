@@ -211,7 +211,7 @@ async fn reset_protects_verification_and_keeps_the_last_hold_through_login() {
 				json!({"finishPasswordResetToken":"verified","newPassword":PASSWORD}),
 			)
 			.await
-			.reply(serde_json::Value::Null);
+			.reply(json!({"ok": true}));
 			assert_eq!(admission::LAST_SENSITIVE.get(), Some(false));
 			let login = request(&mut api).await;
 			assert_eq!(count.get(), 1);

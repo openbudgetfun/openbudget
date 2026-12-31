@@ -2555,7 +2555,7 @@ async fn password_reset_sends_unauthenticated_code_flow_and_reads_provider_error
 		json!({
 			"finishPasswordResetToken": "reset-finish-token", "newPassword": "example password",
 		}),
-		Value::Null,
+		json!({"ok": true}),
 		rejection("policyViolation", PasswordResetReason::PolicyViolation),
 		async |client| {
 			client
@@ -2573,6 +2573,27 @@ async fn password_reset_sends_unauthenticated_code_flow_and_reads_provider_error
 		"unknown",
 	] {
 		let _: PasswordResetReason = serde_json::from_value(json!(wire)).unwrap();
+	}
+}
+
+#[tokio::test]
+async fn password_reset_requires_an_affirmative_acknowledgement() {
+	for reply in [
+		"null",
+		"{}",
+		r#"{"ok":false}"#,
+		r#"{"ok":"true"}"#,
+		"[true]",
+		"true",
+		"",
+	] {
+		let (url, capture) = server(200, reply).await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let result = client
+			.finish_password_reset("verified", "example password")
+			.await;
+		assert!(matches!(result, Err(Error::InvalidPayload)), "{reply:?}");
+		capture.await.unwrap();
 	}
 }
 
