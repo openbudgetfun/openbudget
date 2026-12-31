@@ -433,6 +433,27 @@ async fn expired_access_sign_out_uses_the_latest_refresh_after_deleting_storage(
 }
 
 #[tokio::test]
+async fn offline_logout_reports_both_failed_cleanup_and_unconfirmed_revocation() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test();
+	let session = signed_in(&api, &store).await;
+	store.fail_next_delete();
+	let revoke = async {
+		let request = api.next().await;
+		assert_eq!(request.path, "auth/signOut");
+		assert!(!session.is_signed_in());
+		request.hang_up();
+	};
+	let (outcome, ()) = futures::join!(session.logout(), revoke);
+	assert!(outcome.is_err());
+	let notice = session.logout_notice().unwrap();
+	assert!(notice.contains("saved sign-in"));
+	assert!(notice.contains("server session"));
+	assert!(notice.contains("Account settings → Sign out other devices"));
+	api.quiet().await;
+}
+
+#[tokio::test]
 async fn failed_storage_delete_leaves_a_tombstone_until_next_launch() {
 	let mut api = Fixture::signed_out().await;
 	let store = Store::test();
@@ -450,11 +471,9 @@ async fn failed_storage_delete_leaves_a_tombstone_until_next_launch() {
 	request.reply(json!(null));
 
 	assert!(logout.await.unwrap().is_err());
-	assert!(
-		session
-			.logout_notice()
-			.is_some_and(|notice| notice.contains("saved sign-in"))
-	);
+	let notice = session.logout_notice().unwrap();
+	assert!(notice.contains("saved sign-in"));
+	assert!(!notice.contains("Sign out other devices"));
 	let restarted = guest(&api, &store);
 	restore(restarted.clone()).await.unwrap();
 	assert!(!restarted.is_signed_in());
@@ -950,11 +969,9 @@ async fn stale_tab_logout_uses_the_verified_tabs_refresh_even_before_local_expir
 		assert!(!verifying.is_signed_in());
 		if offline {
 			assert!(result.is_err());
-			assert!(
-				stale
-					.logout_notice()
-					.is_some_and(|text| text.contains("server session"))
-			);
+			let notice = stale.logout_notice().unwrap();
+			assert!(notice.contains("server session"));
+			assert!(notice.contains("Account settings → Sign out other devices"));
 			assert!(!stale.is_signed_in());
 			assert!(store.test_contents().is_none());
 		} else {

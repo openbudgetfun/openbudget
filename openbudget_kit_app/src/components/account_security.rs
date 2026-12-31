@@ -51,16 +51,99 @@ struct Panel {
 }
 
 pub(crate) fn panel(session: &Session) -> Element {
-	let key = ("personal-verification", session.generation());
+	let generation = session.generation();
+	let key = ("personal-verification", generation);
 	let panel = Panel {
 		session: session.clone(),
-		generation: session.generation(),
+		generation,
 		screen: remember_keyed(&(key, "screen"), || Screen::Closed),
 		code: remember_keyed(&(key, "code"), String::new),
 		busy: remember_keyed(&(key, "busy"), || false),
 		error: remember_keyed(&(key, "error"), || None),
 	};
-	panel.render()
+	View()
+		.class("w-full gap-5")
+		.child(panel.render())
+		.child(other_sessions(session, generation))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum OtherSessions {
+	Idle,
+	Confirm,
+	Pending,
+	Ended(u64),
+	Failed(&'static str),
+}
+
+fn other_sessions(session: &Session, generation: u64) -> Element {
+	use OtherSessions::*;
+
+	let state = remember_keyed(&("other-sessions", generation), || Idle);
+	let section = View()
+		.class("w-full gap-3")
+		.role(Role::Group)
+		.aria_label("Other sessions")
+		.child(calm::section_heading("Other sessions"));
+	let current = state.get();
+	if current == Pending {
+		return section.child(calm::status("Signing out other devices…"));
+	}
+	if current == Confirm {
+		let session = session.clone();
+		return section
+			.child(Status(
+				"This will end every other session on your account. You’ll stay signed in here.",
+			))
+			.child(SketchButton("Cancel sign-out").on_press(move || state.set(Idle)))
+			.child(SketchButton("End other sessions").on_press(move || {
+				if state.try_get_untracked() != Some(Confirm) || session.generation() != generation
+				{
+					return;
+				}
+				state.set(Pending);
+				tasks::spawn(end_other_sessions(session.clone(), generation, state));
+			}));
+	}
+	let section =
+		section.child(SketchButton("Sign out other devices").on_press(move || state.set(Confirm)));
+	match current {
+		Ended(0) => section.child(Status("There were no other sessions to end.")),
+		Ended(1) => {
+			section.child(Status(
+				"Ended 1 other session. You’re still signed in here.",
+			))
+		}
+		Ended(n) => {
+			section.child(Status(format!(
+				"Ended {n} other sessions. You’re still signed in here."
+			)))
+		}
+		Failed(message) => section.child(Alert(message)),
+		_ => section,
+	}
+}
+
+async fn end_other_sessions(session: Session, generation: u64, state: RwSignal<OtherSessions>) {
+	let result = session
+		.request_once(generation, |client, token| {
+			async move { client.sign_out_other_devices(&token).await }
+		})
+		.await;
+	if session.generation() != generation {
+		return;
+	}
+	let _ = state.try_set(match result {
+		Ok(count) => OtherSessions::Ended(count),
+		Err(SessionError::Request(Error::Server { status: 401, .. })) => {
+			OtherSessions::Failed("Sign in again to end other sessions.")
+		}
+		Err(_) => {
+			OtherSessions::Failed(
+				"Couldn’t confirm sign-out on other devices. Check your connection and try again.",
+			)
+		}
+	});
 }
 
 fn qr(setup: &TotpSetup) -> Option<Element> {

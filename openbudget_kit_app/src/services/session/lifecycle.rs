@@ -379,7 +379,7 @@ impl Session {
 		let notice = match (cleared.is_err(), revoked.is_err()) {
 			(true, true) => {
 				Some(
-					"Signed out here. OpenBudget could not clear the saved sign-in or end the server session. Sign in and sign out again when you’re online.",
+					"Signed out here. OpenBudget could not clear the saved sign-in or confirm the server session ended. When you’re online, sign in and choose Account settings → Sign out other devices.",
 				)
 			}
 			(true, false) => {
@@ -389,7 +389,7 @@ impl Session {
 			}
 			(false, true) => {
 				Some(
-					"Signed out here. OpenBudget could not confirm the server session ended. Sign in and sign out again when you’re online.",
+					"Signed out here. OpenBudget could not confirm the server session ended. When you’re online, sign in and choose Account settings → Sign out other devices.",
 				)
 			}
 			(false, false) => None,
