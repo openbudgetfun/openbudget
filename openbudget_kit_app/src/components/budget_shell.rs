@@ -1031,7 +1031,10 @@ impl Shell<'_> {
 			)
 		});
 
-		let account = self.link(Section::AccountSettings, mode).class("min-h-11");
+		// The footer keeps a full touch target even in the compact sidebar.
+		let account = self
+			.link(Section::AccountSettings, mode)
+			.class("min-h-[44px]! shrink-0");
 		let controls = View()
 			.class(if mode == NavMode::Sidebar {
 				"flex-row items-center justify-between gap-1"
