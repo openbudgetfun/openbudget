@@ -41,6 +41,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::http::Method;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
@@ -105,8 +106,7 @@ const RPC_ENDPOINTS: &[&str] = &[
 
 // Account deletion goes through settings/deleteAccount to disconnect banks.
 // Only first-party session and password actions evict cached bearers and
-// revoke outside access. The SDK's merge also ends the absorbed account's
-// sessions. Keep those alternate mutation paths and automatic enrollment off.
+// revoke outside access. Keep alternate mutations and automatic enrollment off.
 const NOT_SERVED: &[&str] = &[
 	"/auth/account/delete",
 	"/auth/refresh",
@@ -116,7 +116,6 @@ const NOT_SERVED: &[&str] = &[
 	"/auth/sessions/revoke-all",
 	"/auth/password",
 	"/auth/password/reset",
-	"/auth/merge",
 	"/auth/second-factor",
 	"/auth/passkey/second-factor",
 	"/auth/step-up",
@@ -133,7 +132,12 @@ const NOT_SERVED: &[&str] = &[
 ];
 
 async fn not_served(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-	if NOT_SERVED.contains(&request.uri().path()) {
+	let blocked = match request.uri().path() {
+		// Reading an offer is safe. Accepting it ends the absorbed account's sessions.
+		"/auth/merge" => !matches!(*request.method(), Method::GET | Method::HEAD),
+		path => NOT_SERVED.contains(&path),
+	};
+	if blocked {
 		return axum::response::IntoResponse::into_response(axum::http::StatusCode::NOT_FOUND);
 	}
 	next.run(request).await

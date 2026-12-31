@@ -1,3 +1,4 @@
+use axum::http::Method;
 use openbudget_db::Statement;
 use openbudget_db::Value as Sql;
 
@@ -72,6 +73,51 @@ async fn expired_grace_reuse_evicts_only_the_revoked_session_from_cached_reads()
 		StatusCode::UNAUTHORIZED,
 	)
 	.await;
+}
+
+#[tokio::test]
+async fn sdk_merge_offer_requires_a_session_and_cannot_be_accepted() {
+	let state = state_without_mail().await;
+	let info = request_info_from_headers(&HeaderMap::new());
+	let login = register_email_password(&state, "offer@example.test", "OfferPassword123!", &info)
+		.await
+		.unwrap();
+	let app = crate::api::router::<()>(state.clone()).layer(state.auth.layer());
+	for method in [Method::GET, Method::HEAD] {
+		let read = || Request::builder().method(method.clone()).uri("/auth/merge");
+		let anonymous = app
+			.clone()
+			.oneshot(read().body(Body::empty()).unwrap())
+			.await
+			.unwrap();
+		assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED, "{method}");
+
+		let request = read()
+			.header(header::AUTHORIZATION, format!("Bearer {}", login.token))
+			.body(Body::empty())
+			.unwrap();
+		let response = app.clone().oneshot(request).await.unwrap();
+		assert_eq!(response.status(), StatusCode::OK, "{method}");
+		// A new account has no outstanding offer. HEAD omits the JSON body.
+		let body = to_bytes(response.into_body(), 64).await.unwrap();
+		if method == Method::GET {
+			assert_eq!(body.as_ref(), b"null");
+		} else {
+			assert!(body.is_empty());
+		}
+	}
+	let accept = Request::post("/auth/merge")
+		.header(header::AUTHORIZATION, format!("Bearer {}", login.token))
+		.header(header::CONTENT_TYPE, "application/json")
+		.body(Body::from(
+			json!({"mode": "move_login", "confirm": true}).to_string(),
+		))
+		.unwrap();
+	assert_eq!(
+		app.oneshot(accept).await.unwrap().status(),
+		StatusCode::NOT_FOUND
+	);
+	assert!(state.resolve_user_token(&login.token).await.is_ok());
 }
 
 #[test]
