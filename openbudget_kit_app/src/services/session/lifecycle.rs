@@ -655,6 +655,13 @@ impl SavedLogin {
 			.filter(|record| record.binding == self.id))
 	}
 
+	async fn matching_record(&self, credentials: &Credentials) -> Result<Record, SessionError> {
+		self.current()
+			.await?
+			.filter(|record| record.refresh == credentials.refresh)
+			.ok_or(SessionError::Changed)
+	}
+
 	async fn remove(&self) -> Result<(), StoreError> {
 		self.take_for_logout().await.1
 	}
@@ -800,53 +807,80 @@ impl Session {
 		let session = self.clone();
 		store
 			.exclusive(async move {
+				let _active = session.track_request();
+				if let Some(saved) = &binding {
+					saved.matching_record(&old).await?;
+				}
+				session.ensure_current(generation)?;
+				// request_once discards late responses. A rotation must first
+				// revoke the new bearer if this login can no longer accept it.
 				let reply = session
-					.request_once(generation, |client, token| {
-						async move { client.verification(&token, &action).await }
-					})
-					.await?;
-				let Changed::Rotated { login, .. } = &reply else {
-					return Ok(reply);
+					.client
+					.verification(old.token.expose(), &action)
+					.await;
+				let Ok(Changed::Rotated { login, .. }) = &reply else {
+					if let Some(saved) = &binding {
+						saved.matching_record(&old).await?;
+					}
+					session.finish_request(generation)?;
+					return reply.map_err(Into::into);
 				};
-				if login.auth_user_id != old.auth_user_id || login.refresh_token.is_none() {
+				if login.auth_user_id != old.auth_user_id {
 					session.expire(generation);
 					return Err(SessionError::Changed);
 				}
-				let next = Credentials::from(login.clone());
-				if let Some(saved) = binding {
-					let write = next.clone();
-					let current = session.clone();
-					let installed = saved
-						.store
-						.clone()
-						.mutate(async move {
-							current.ensure_current(generation)?;
-							let record = saved.current().await?.ok_or(SessionError::Changed)?;
-							if record.refresh != old.refresh {
-								return Err(SessionError::Changed);
-							}
-							let rotated = write
-								.record(&saved, record.signed_in_at)
-								.ok_or(SessionError::Changed)?;
-							saved.store.write(&rotated).await?;
-							Ok::<_, SessionError>(())
-						})
-						.await;
-					if let Err(error) = installed
-						.map_err(SessionError::from)
-						.and_then(|result| result)
-					{
-						session.expire(generation);
-						return Err(error);
-					}
+				if let Err(error) = session
+					.install_verification(
+						generation,
+						old,
+						binding,
+						Credentials::from(login.clone()),
+					)
+					.await
+				{
+					session.expire(generation);
+					// Never use Session::logout here. A different login may
+					// already own both the app and the saved record.
+					let _ = session.client.logout(&login.token).await;
+					return Err(error);
 				}
-				let mut state = session.lock_state();
-				if state.generation != generation || state.credentials.is_none() {
-					return Err(SessionError::Changed);
-				}
-				state.credentials = Some(next);
-				Ok(reply)
+				reply.map_err(Into::into)
 			})
 			.await?
+	}
+
+	async fn install_verification(
+		&self,
+		generation: u64,
+		old: Credentials,
+		binding: Option<SavedLogin>,
+		next: Credentials,
+	) -> Result<(), SessionError> {
+		if next.refresh.is_none() {
+			return Err(SessionError::Changed);
+		}
+		if let Some(saved) = binding {
+			let write = next.clone();
+			let current = self.clone();
+			saved
+				.store
+				.clone()
+				.mutate(async move {
+					let record = saved.matching_record(&old).await?;
+					current.ensure_current(generation)?;
+					let rotated = write
+						.record(&saved, record.signed_in_at)
+						.ok_or(SessionError::Changed)?;
+					saved.store.write(&rotated).await?;
+					Ok::<_, SessionError>(())
+				})
+				.await??;
+		}
+		let mut state = self.lock_state();
+		if state.generation != generation || state.credentials.is_none() {
+			return Err(SessionError::Changed);
+		}
+		state.credentials = Some(next);
+		Ok(())
 	}
 }

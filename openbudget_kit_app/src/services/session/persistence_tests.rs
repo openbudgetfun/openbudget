@@ -766,6 +766,9 @@ async fn failed_verification_rotation_never_keeps_using_a_retired_session() {
 				"first"
 			};
 			request.reply(json!({"result":"rotated","login":login(2,account),"codes":null}));
+			if !other_account {
+				expect_logout(&mut api, 2).await;
+			}
 		};
 		let (answer, ()) = futures::join!(verify, response);
 		assert!(answer.is_err());
@@ -782,5 +785,110 @@ async fn failed_verification_rotation_never_keeps_using_a_retired_session() {
 				.expose(),
 			test_secret(1, "refresh")
 		);
+	}
+}
+
+async fn expect_logout(api: &mut Fixture, index: u8) {
+	api.expect(
+		"auth/signOut",
+		Some(&test_secret(index, "access")),
+		json!({}),
+	)
+	.await
+	.reply(json!(null));
+}
+
+#[tokio::test]
+async fn logout_during_verification_revokes_the_late_rotation_without_restoring_it() {
+	use openbudget_api::verification::Change;
+
+	for store in [
+		Store::memory(),
+		Store::test_backend(true),
+		Store::test_web(),
+	] {
+		let mut api = Fixture::signed_out().await;
+		let session = signed_in(&api, &store).await;
+		let verify = session.verification(
+			session.generation(),
+			Change::ConfirmTotp {
+				code: "123456".into(),
+			},
+		);
+		let response = async {
+			let rotation = api.next().await;
+			assert_eq!(rotation.path, "auth/verification");
+			let (logout, ()) = futures::join!(session.logout(), expect_logout(&mut api, 1));
+			logout.unwrap();
+			assert!(!session.is_signed_in());
+			assert!(store.test_contents().is_none());
+			rotation.reply(json!({"result":"rotated","login":login(2,"first"),"codes":null}));
+			expect_logout(&mut api, 2).await;
+		};
+		let (answer, ()) = futures::join!(verify, response);
+		assert!(matches!(answer, Err(SessionError::Changed)));
+		assert!(!session.is_signed_in());
+		assert!(!session.expired());
+		assert!(store.test_contents().is_none());
+		assert_eq!(session.lock_state().active_requests, 0);
+	}
+}
+
+#[tokio::test]
+async fn verification_never_sends_a_change_for_a_superseded_saved_refresh() {
+	use openbudget_api::verification::Change;
+
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test_web();
+	let session = signed_in(&api, &store).await;
+	let mut record = store.read().await.unwrap().unwrap();
+	record.refresh = Some(Secret::new(test_secret(2, "refresh")));
+	store.write(&record).await.unwrap();
+	let result = session
+		.verification(session.generation(), Change::DisableTotp)
+		.await;
+	assert!(matches!(result, Err(SessionError::Changed)));
+	api.quiet().await;
+}
+
+#[tokio::test]
+async fn late_verification_leaves_a_replacement_login_intact_in_this_or_another_tab() {
+	use openbudget_api::verification::Change;
+
+	for same_tab in [false, true] {
+		let mut api = Fixture::signed_out().await;
+		let store = Store::test_web();
+		let session = signed_in(&api, &store).await;
+		let other = if same_tab {
+			session.clone()
+		} else {
+			guest(&api, &store)
+		};
+		let verify = session.verification(
+			session.generation(),
+			Change::ConfirmTotp {
+				code: "123456".into(),
+			},
+		);
+		let response = async {
+			let rotation = api.next().await;
+			assert_eq!(rotation.path, "auth/verification");
+			other
+				.sign_in_persisted(login(3, "second"), other.generation())
+				.await
+				.unwrap();
+			rotation.reply(json!({"result":"rotated","login":login(2,"first"),"codes":null}));
+			expect_logout(&mut api, 2).await;
+		};
+		let (answer, ()) = futures::join!(verify, response);
+		assert!(matches!(answer, Err(SessionError::Changed)));
+		assert_eq!(
+			other.begin_request_for(other.generation()).unwrap(),
+			test_secret(3, "access")
+		);
+		assert!(!other.expired());
+		let saved = store.read().await.unwrap().unwrap();
+		assert_eq!(Some(saved.binding), other.binding());
+		assert_eq!(saved.refresh.unwrap().expose(), test_secret(3, "refresh"));
 	}
 }

@@ -529,15 +529,15 @@ pub async fn handle_refresh(
 	let args: RefreshArgs = decode_body(&headers, &body)?;
 	let info = request_info_from_headers(&headers);
 	let token = SessionToken::new(args.refresh_token);
-	let refreshed = state
-		.auth
-		.refresh(&token, &info)
-		.await
-		.map_err(|error| match error {
-			// Unknown, already traded, or its session ended.
-			AuthError::SignedOut => ApiError::refresh_token_expired(),
-			other => other.into(),
-		})?;
+	let started = leptoskit_db::now();
+	let refreshed = match state.auth.refresh(&token, &info).await {
+		Ok(refreshed) => refreshed,
+		Err(AuthError::SignedOut) => {
+			state.invalidate_reused_refresh(&token, started).await?;
+			return Err(ApiError::refresh_token_expired());
+		}
+		Err(other) => return Err(other.into()),
+	};
 	state.invalidate_user_sessions(refreshed.session.account_id);
 	Ok(encode_response(fmt, &sign_in_to_wire(&state, refreshed)))
 }
@@ -598,15 +598,17 @@ pub async fn handle_sign_out(
 	let fmt = WireFormat::negotiate(&headers);
 	let info = request_info_from_headers(&headers);
 	if let Some(raw) = BackendState::bearer_token(&headers) {
-		state.invalidate_session_token(raw);
 		let token = SessionToken::new(raw);
-		let _ = state.auth.sign_out(&token, &info).await;
+		state.auth.sign_out(&token, &info).await?;
+		// Block cache fills that raced the revocation transaction.
+		state.invalidate_session_token(raw);
 	}
 	Ok(encode_response(fmt, &serde_json::json!({ "ok": true })))
 }
 
 #[cfg(test)]
 pub(super) mod tests {
+	mod refresh;
 	pub(in crate::api) mod verification;
 	use std::sync::Arc;
 	use std::sync::Mutex;

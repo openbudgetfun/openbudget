@@ -445,9 +445,32 @@ impl BackendState {
 	/// Immediately evicts a single raw session token from the auth cache.
 	pub fn invalidate_session_token(&self, raw: &str) {
 		let key: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
+		self.invalidate_session_hash(&key);
+	}
+
+	/// LeptosKit commits a reuse revocation before reporting SignedOut. Match
+	/// its indexed SHA-256 digest and revocation time so unknown tokens and
+	/// subsequent replays cannot flush unrelated reads or block cache fills.
+	pub(super) async fn invalidate_reused_refresh(
+		&self,
+		token: &SessionToken,
+		started: leptoskit_db::Timestamp,
+	) -> Result<(), ApiError> {
+		let digest = Sha256::digest(token.expose().as_bytes()).to_vec();
+		if let Some(session) = leptoskit_auth::Session::query()
+			.filter(|s| s.previous_refresh_hash.eq(digest) & s.revoked_at.gte(started))
+			.first(&self.db.system("openbudget-auth"))
+			.await?
+		{
+			self.invalidate_session_hash(&session.token_hash);
+		}
+		Ok(())
+	}
+
+	fn invalidate_session_hash(&self, key: &[u8]) {
 		if let Ok(mut cache) = self.session_cache.write() {
 			cache.last_eviction = Some(Instant::now());
-			cache.entries.remove(&key);
+			cache.entries.remove(key);
 		}
 	}
 
