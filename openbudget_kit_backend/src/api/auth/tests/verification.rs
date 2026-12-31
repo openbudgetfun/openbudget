@@ -144,6 +144,52 @@ async fn enroll(state: &BackendState) -> (String, Value) {
 }
 
 #[test]
+fn auth_factor_notices_reach_the_configured_sender_once_without_credentials() {
+	crate::api::access_tests::big_stack(|| {
+		async {
+			let outbox = Arc::new(Outbox::default());
+			let state = state_with_sender(outbox.clone()).await;
+			let (secret, enrolled) = enroll(&state).await;
+			let challenge = pending(&state).await;
+			let recovery = enrolled["codes"]["codes"][0].as_str().unwrap();
+			let recovered = complete(&state, &challenge, recovery, StatusCode::OK).await;
+			call(
+				&state,
+				Some(recovered["token"].as_str().unwrap()),
+				json!({"action":"disableTotp"}),
+				StatusCode::OK,
+			)
+			.await;
+			let sent = outbox.messages();
+			let expected = [
+				"OpenBudget: Two-step verification is on",
+				"OpenBudget: A recovery code was used",
+				"OpenBudget: Two-step verification is off",
+			];
+			assert_eq!(sent.len(), expected.len());
+			for (mail, subject) in sent.iter().zip(expected) {
+				assert!(mail.subject == subject);
+				assert!(mail.to == ADDRESS && mail.reply_to.is_none());
+				assert!(!mail.text.is_empty() && !mail.html.is_empty());
+				for body in [&mail.text, &mail.html] {
+					assert!(!body.contains(&secret) && !body.contains(&challenge));
+					for code in enrolled["codes"]["codes"].as_array().unwrap() {
+						assert!(!body.contains(code.as_str().unwrap()));
+					}
+				}
+			}
+			assert!(
+				state
+					.mailbox
+					.messages()
+					.iter()
+					.all(|mail| !expected.contains(&mail.subject.as_str()))
+			);
+		}
+	});
+}
+
+#[test]
 fn auth_second_step_expires_rejects_replay_and_recovery_evicts_other_sessions() {
 	crate::api::access_tests::big_stack(|| {
 		async {
@@ -201,6 +247,13 @@ fn auth_second_step_expires_rejects_replay_and_recovery_evicts_other_sessions() 
 			)
 			.await;
 			assert!(self::login(&state, PASSWORD).await["token"].is_string());
+			assert!(
+				state
+					.mailbox
+					.messages()
+					.iter()
+					.any(|mail| mail.subject == "OpenBudget: Two-step verification is off")
+			);
 		}
 	});
 }
@@ -265,6 +318,8 @@ fn auth_email_proof_alone_cannot_reset_an_enrolled_password() {
 			let (_, enrolled) = enroll(&state).await;
 			let old = enrolled["login"]["token"].as_str().unwrap();
 			let (id, code) = start_and_code(&state, &outbox, "startPasswordReset", ADDRESS).await;
+			let delivered = outbox.messages();
+			let shared = state.mailbox.messages();
 			let (_, bytes) = rpc(
 				&state,
 				"verifyPasswordResetCode",
@@ -281,6 +336,10 @@ fn auth_email_proof_alone_cannot_reset_an_enrolled_password() {
 			.await;
 			assert_eq!(status, StatusCode::OK);
 			let pending: Value = serde_json::from_slice(&bytes).unwrap();
+			// The SDK issues and consumes its own code inside this request.
+			// Neither the sender nor the shared development mailbox may see it.
+			assert!(outbox.messages() == delivered);
+			assert!(state.mailbox.messages() == shared);
 			assert!(pending.get("token").is_none());
 			let challenge = pending["second_factor"]["token"].as_str().unwrap();
 			complete(&state, challenge, "bad", StatusCode::BAD_REQUEST).await;
@@ -303,6 +362,9 @@ fn auth_email_proof_alone_cannot_reset_an_enrolled_password() {
 			)
 			.await;
 			assert!(as_cached_read(state.resolve_user_token(old)).await.is_err());
+			let sent = outbox.messages();
+			assert_eq!(sent.len(), delivered.len() + 1);
+			assert!(sent.last().unwrap().subject == "OpenBudget: A recovery code was used");
 			assert!(login(&state, password).await["second_factor"].is_object());
 			assert!(
 				!rpc(

@@ -18,7 +18,10 @@ use hmac::Mac;
 use leptoskit_auth::Account as AuthAccount;
 use leptoskit_auth::Auth;
 use leptoskit_auth::Keys;
+use leptoskit_auth::MailError;
+use leptoskit_auth::MailFuture;
 use leptoskit_auth::Mailbox;
+use leptoskit_auth::Mailer;
 use leptoskit_auth::SessionToken;
 use leptoskit_idp::Idp;
 use openbudget_db::Account;
@@ -42,7 +45,9 @@ use uuid::Uuid;
 
 use crate::InvoiceMail;
 use crate::api::codec::ApiError;
+use crate::mail::Mail;
 use crate::mail::Sender;
+use crate::mail::valid_recipient;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -242,6 +247,51 @@ struct SessionCache {
 	last_eviction: Option<Instant>,
 }
 
+struct AuthMailer {
+	mailbox: Mailbox,
+	sender: Option<Arc<dyn Sender>>,
+}
+
+impl Mailer for AuthMailer {
+	fn send(&self, mail: leptoskit_auth::Mail) -> MailFuture<'_> {
+		// LeptosKit 0.5.2 gives the transport rendered mail without an event
+		// kind. Only its exact MFA notice subjects may leave the SDK mailbox.
+		// Registration and reset codes have their own delivery paths.
+		let Some(sender) = &self.sender else {
+			return self.mailbox.send(mail);
+		};
+		if !matches!(
+			mail.subject.as_str(),
+			"OpenBudget: Two-step verification is on"
+				| "OpenBudget: Two-step verification is off"
+				| "OpenBudget: Two-step verification was reset"
+				| "OpenBudget: A passkey was added"
+				| "OpenBudget: A passkey was saved"
+				| "OpenBudget: A passkey was removed"
+				| "OpenBudget: A recovery code was used"
+				| "OpenBudget: Sign-in is locked for a while"
+		) {
+			return self.mailbox.send(mail);
+		}
+		Box::pin(async move {
+			let failed = || MailError("Security notice delivery failed.".into());
+			if !valid_recipient(&mail.to) {
+				return Err(failed());
+			}
+			sender
+				.send(Mail {
+					to: mail.to,
+					reply_to: None,
+					subject: mail.subject,
+					text: mail.text,
+					html: mail.html.ok_or_else(failed)?,
+				})
+				.await
+				.map_err(|_| failed())
+		})
+	}
+}
+
 /// Core shared state for the native LeptosKit OpenBudget backend.
 #[derive(Clone)]
 pub struct BackendState {
@@ -255,8 +305,8 @@ pub struct BackendState {
 	pub apple_keys: Arc<dyn super::apple_notifications::AppleKeys>,
 	pub mailbox: Mailbox,
 	pub mail: Option<InvoiceMail>,
-	/// Configured real or injected sender for registration and password-reset
-	/// codes. Never set for `LogSender`.
+	/// Configured real or injected sender for authentication codes and MFA
+	/// notices. Never set for `LogSender`.
 	pub(crate) auth_mailer: Option<Arc<dyn Sender>>,
 	pub public_origin: String,
 	pub signing_key: Arc<[u8; 32]>,
@@ -312,11 +362,15 @@ impl BackendState {
 		key_arr.copy_from_slice(&digest);
 
 		let mailbox = Mailbox::new();
+		let auth_mailer = mail.as_ref().and_then(InvoiceMail::auth_sender);
 		let auth = Auth::builder(&db, Keys::single("openbudget", key_arr))
 			.origin(&origin)
 			.app_name("OpenBudget")
 			.automatic_passkeys(false)
-			.mailer(mailbox.clone())
+			.mailer(AuthMailer {
+				mailbox: mailbox.clone(),
+				sender: auth_mailer.clone(),
+			})
 			// On for `Auth::delete_own_account`, which `settings/deleteAccount`
 			// calls for its recent sign-in check. The library's own
 			// `/auth/account/delete` URL is not served (`api::router`): only
@@ -345,8 +399,6 @@ impl BackendState {
 			})
 			.build()
 			.map_err(|e| format!("failed to initialize leptoskit_auth: {e}"))?;
-
-		let auth_mailer = mail.as_ref().and_then(InvoiceMail::auth_sender);
 
 		let idp = super::agent_oauth::configure(Idp::builder(&db, &auth).issuer(&origin), &lookup)?
 			.build()
@@ -710,6 +762,68 @@ pub fn parse_id<T>(raw: &str, field: &str) -> Result<Id<T>, ApiError> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[tokio::test]
+	async fn auth_mailer_forwards_passkey_notices_and_keeps_sdk_codes_local() {
+		use leptoskit_auth::DefaultEmailRenderer;
+		use leptoskit_auth::EmailRenderer;
+		use leptoskit_auth::SecurityNoticeEmail;
+		use leptoskit_auth::SignInCodeEmail;
+
+		let outbox = Arc::new(crate::mail::Outbox::default());
+		let mailer = AuthMailer {
+			mailbox: Mailbox::new(),
+			sender: Some(outbox.clone()),
+		};
+		let recipient = "key@example.test";
+		for title in ["A passkey was added", "A passkey was removed"] {
+			let notice = DefaultEmailRenderer.security_notice(&SecurityNoticeEmail {
+				app_name: "OpenBudget",
+				origin: None,
+				recipient,
+				title,
+				message: "Your passkeys changed.",
+			});
+			mailer
+				.send(leptoskit_auth::Mail::html(
+					recipient,
+					notice.subject,
+					notice.text,
+					notice.html.unwrap(),
+				))
+				.await
+				.unwrap();
+		}
+		let code = DefaultEmailRenderer.sign_in_code(&SignInCodeEmail {
+			app_name: "OpenBudget",
+			origin: None,
+			recipient,
+			code: "TESTONLY",
+			expires_minutes: 5,
+		});
+		mailer
+			.send(leptoskit_auth::Mail::html(
+				recipient,
+				code.subject,
+				code.text,
+				code.html.unwrap(),
+			))
+			.await
+			.unwrap();
+		let sent = outbox.messages();
+		assert_eq!(sent.len(), 2);
+		assert!(sent[0].subject == "OpenBudget: A passkey was added");
+		assert!(sent[1].subject == "OpenBudget: A passkey was removed");
+		assert_eq!(mailer.mailbox.messages().len(), 1);
+		assert!(
+			mailer
+				.mailbox
+				.latest_to(recipient)
+				.unwrap()
+				.text
+				.contains("TESTONLY")
+		);
+	}
 
 	/// The earlier server's `EntityRoles.grants` table, row by row.
 	#[test]
