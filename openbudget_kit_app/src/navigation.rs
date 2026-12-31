@@ -278,9 +278,7 @@ pub(crate) fn render(navigation: &Navigation) -> Element {
 	if !waits_for_sign_in(navigation) {
 		crate::services::splash::finish();
 	}
-	if let Some(notes) = crate::services::display::watch() {
-		return notes;
-	}
+	crate::services::display::watch();
 	crate::components::number_field::watch();
 	let hidden = crate::services::display::get().money.hidden;
 	// Every other screen stays usable with its figures masked below. A
