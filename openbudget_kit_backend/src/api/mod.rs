@@ -104,10 +104,19 @@ const RPC_ENDPOINTS: &[&str] = &[
 ];
 
 // Account deletion goes through settings/deleteAccount to disconnect banks.
-// Only the first-party endpoints also evict bearer caches and revoke outside
-// access on a deferred password reset. Keep automatic enrollment off.
+// Only first-party session and password actions evict cached bearers and
+// revoke outside access. The SDK's merge also ends the absorbed account's
+// sessions. Keep those alternate mutation paths and automatic enrollment off.
 const NOT_SERVED: &[&str] = &[
 	"/auth/account/delete",
+	"/auth/refresh",
+	"/auth/sign-out",
+	"/auth/sessions/revoke",
+	"/auth/sessions/revoke-others",
+	"/auth/sessions/revoke-all",
+	"/auth/password",
+	"/auth/password/reset",
+	"/auth/merge",
 	"/auth/second-factor",
 	"/auth/passkey/second-factor",
 	"/auth/step-up",

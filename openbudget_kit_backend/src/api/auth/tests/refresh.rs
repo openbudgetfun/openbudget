@@ -74,13 +74,52 @@ async fn expired_grace_reuse_evicts_only_the_revoked_session_from_cached_reads()
 	.await;
 }
 
-#[tokio::test]
-async fn signing_out_the_rotated_bearer_ends_cached_reads_and_refresh() {
+#[test]
+fn signing_out_the_rotated_bearer_ends_cached_reads_and_refresh() {
+	crate::api::access_tests::big_stack(sign_out_after_verification);
+}
+
+async fn sign_out_after_verification() {
 	let state = state_without_mail().await;
 	let info = request_info_from_headers(&HeaderMap::new());
-	let first = register_email_password(&state, "logout@example.test", "OldPassword123!", &info)
+	let (_, enrolled) = verification::enroll(&state).await;
+	let first: AuthSuccessWire = serde_json::from_value(enrolled["login"].clone()).unwrap();
+	let other = register_email_password(&state, "peer@example.test", "OtherPassword123!", &info)
 		.await
 		.unwrap();
+	let app = crate::api::router::<()>(state.clone()).layer(state.auth.layer());
+	let post = |path: &str, bearer: &str, body: Value| {
+		let request = Request::post(path)
+			.header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+			.header(header::CONTENT_TYPE, "application/json")
+			.body(Body::from(body.to_string()))
+			.unwrap();
+		app.clone().oneshot(request)
+	};
+	// Supply valid credentials and the SDK's own casing. Even with the
+	// session layer installed, only the first-party RPCs may end sessions.
+	for path in [
+		"/auth/refresh",
+		"/auth/sign-out",
+		"/auth/sessions/revoke",
+		"/auth/sessions/revoke-others",
+		"/auth/sessions/revoke-all",
+		"/auth/password",
+		"/auth/password/reset",
+		"/auth/merge",
+	] {
+		let response = post(
+			path,
+			&first.token,
+			json!({"refresh_token": first.refresh_token}),
+		)
+		.await
+		.unwrap();
+		assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+	}
+	assert!(state.resolve_user_token(&first.token).await.is_ok());
+	// A tab whose in-memory bearer predates verification must first trade
+	// the binding's latest refresh, then sign out the resulting bearer.
 	let body = refresh(
 		&state,
 		first.refresh_token.as_deref().unwrap(),
@@ -89,30 +128,48 @@ async fn signing_out_the_rotated_bearer_ends_cached_reads_and_refresh() {
 	.await;
 	let current: AuthSuccessWire = serde_json::from_slice(&body).unwrap();
 	assert!(
+		as_cached_read(state.resolve_user_token(&first.token))
+			.await
+			.is_err()
+	);
+	assert!(
 		as_cached_read(state.resolve_user_token(&current.token))
 			.await
 			.is_ok()
 	);
-	for bearer in [&first.token, &current.token] {
-		let mut headers = HeaderMap::new();
-		headers.insert(
-			header::AUTHORIZATION,
-			format!("Bearer {bearer}").parse().unwrap(),
-		);
-		handle_sign_out(State(state.clone()), headers)
+	assert!(
+		as_cached_read(state.resolve_user_token(&other.token))
 			.await
-			.unwrap();
+			.is_ok()
+	);
+	for bearer in [&first.token, &current.token] {
+		let response = post("/auth/signOut", bearer, json!({})).await.unwrap();
+		assert_eq!(response.status(), StatusCode::OK);
 		assert_eq!(
 			as_cached_read(state.resolve_user_token(&current.token))
 				.await
 				.is_ok(),
 			bearer == &first.token,
 		);
+		assert!(
+			as_cached_read(state.resolve_user_token(&other.token))
+				.await
+				.is_ok()
+		);
 	}
+	for refresh_token in [first.refresh_token, current.refresh_token] {
+		refresh(
+			&state,
+			refresh_token.as_deref().unwrap(),
+			StatusCode::UNAUTHORIZED,
+		)
+		.await;
+	}
+	assert!(state.resolve_user_token(&other.token).await.is_ok());
 	refresh(
 		&state,
-		current.refresh_token.as_deref().unwrap(),
-		StatusCode::UNAUTHORIZED,
+		other.refresh_token.as_deref().unwrap(),
+		StatusCode::OK,
 	)
 	.await;
 }

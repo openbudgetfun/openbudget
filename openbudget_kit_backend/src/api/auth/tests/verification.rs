@@ -100,7 +100,7 @@ async fn complete(state: &BackendState, token: &str, code: &str, expected: Statu
 	.await
 }
 
-async fn enroll(state: &BackendState) -> (String, Value) {
+pub(super) async fn enroll(state: &BackendState) -> (String, Value) {
 	let info = request_info_from_headers(&HeaderMap::new());
 	let first = register_email_password(state, ADDRESS, PASSWORD, &info)
 		.await

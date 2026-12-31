@@ -402,7 +402,11 @@ impl Session {
 
 	async fn revoke(&self, credentials: Credentials, refresh: Option<Secret>) -> Result<(), Error> {
 		let now = now_ms();
-		let usable = now > 0
+		// Another tab can rotate both tokens without changing the binding.
+		// Signing out its predecessor succeeds even though it ends nothing.
+		let same_pair = refresh.is_none() || refresh == credentials.refresh;
+		let usable = same_pair
+			&& now > 0
 			&& credentials
 				.expires_at
 				.is_some_and(|expiry| expiry > now.saturating_add(30_000));
