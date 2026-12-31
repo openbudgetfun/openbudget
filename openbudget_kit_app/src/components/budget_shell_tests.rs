@@ -178,6 +178,36 @@ fn chrome_fits(route: impl Into<Route>, cases: [(f32, f32, bool, bool, bool, f32
 }
 
 #[test]
+fn account_settings_stays_by_sign_out_in_the_sidebar_and_rail() {
+	for (width, collapse) in [(1440.0, false), (1440.0, true), (800.0, false)] {
+		let (mut tester, navigation) = mount(width);
+		if collapse {
+			tester
+				.tap(&Finder::aria_role(Role::Button, "Collapse sidebar"))
+				.unwrap();
+		}
+		let entry = Finder::aria_role(Role::Link, "Account settings");
+		let sign_out = Finder::aria_role(Role::Button, "Sign out");
+		let link = tester.get(&entry).unwrap();
+		assert_eq!(link.props.href(), Some("/budgets/studio/more/account"));
+		assert!(link.frame.height >= 44.0);
+		assert!(link.frame.y + link.frame.height <= tester.get(&sign_out).unwrap().frame.y);
+		tester.tap(&entry).unwrap();
+		assert_eq!(navigation.current(), AccountSettings::new("studio").into());
+		assert_eq!(
+			tester.get(&entry).unwrap().props.aria().current,
+			Some(Current::Page)
+		);
+		tester.resize(390.0, 844.0).unwrap();
+		let more = Finder::aria_role(Role::Link, "More");
+		assert_eq!(
+			tester.get(&more).unwrap().props.aria().current,
+			Some(Current::Location)
+		);
+	}
+}
+
+#[test]
 fn sidebar_retains_its_collapsed_state_through_navigation_and_resize() {
 	let (mut tester, navigation) = mount(1440.0);
 	tester

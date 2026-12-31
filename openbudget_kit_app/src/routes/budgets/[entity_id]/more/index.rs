@@ -1,7 +1,6 @@
 //! Settings: this budget, how the app looks, its keyboard shortcuts and the
 //! account. The sidebar's foot opens it in a wide window; on a phone the
-//! More tab does, and it starts with the screens the tab bar has no room
-//! for.
+//! More tab does, starting with Account settings above the overflow screens.
 //!
 //! Renaming, changing the currency, time zone or fiscal year end and
 //! archiving are sent once each and can be undone. The server keeps the base
@@ -1285,16 +1284,30 @@ fn shortcuts_sheet(screen: &Screen) -> Element {
 	)
 }
 
-/// Who is signed in, and signing out. From 600 points the sidebar's foot
-/// already has Sign out on every screen, so only a phone repeats it here.
+/// On phones this link sits above the overflow screens, even while the
+/// budget is loading. Account deletion stays in the section below.
+fn account_settings(navigation: &Navigation, entity_id: &str) -> Element {
+	let label = En.account_life_settings_title();
+	navigation
+		.link(crate::routes::AccountSettings::new(entity_id), label)
+		.role(Role::Link)
+		.class("min-h-11 flex-row items-center gap-3 rounded-lg px-4 py-3")
+		.class(tone_class("bg", GRAPE.wash))
+		.child(Icon::Settings.draw("size-5 shrink-0", GRAPE.pen))
+		.child(Text(label).class("min-w-0 flex-1 text-base font-bold"))
+		.child(calm::chevron())
+}
+
+/// The sidebar already offers Sign out, so only a phone repeats it here.
 fn account(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
 	let email = session.email();
 	View()
 		.class("w-full gap-3")
 		.child(calm::section_heading("Your account"))
 		.children(email.map(|email| fact("Signed in as", email)))
+		.children((!navigation::phone_width()).then(|| account_settings(navigation, entity_id)))
 		.child(delete_account(navigation, session, entity_id))
-		.child(account_actions(navigation, session, entity_id))
+		.children(navigation::phone_width().then(|| sign_out(navigation, session.clone()).class("self-start")))
 }
 
 /// Where the server lets people delete their own account, the way to its
@@ -1308,28 +1321,6 @@ fn delete_account(navigation: &Navigation, session: &Session, entity_id: &str) -
 	calm::action(openbudget_messages::Messages::account_life_delete_entry(&openbudget_messages::En))
 		.class("self-start")
 		.on_press(move || navigation.navigate(route.clone()))
-}
-
-/// Account settings, and on a phone Sign out beside it on one line.
-fn account_actions(navigation: &Navigation, session: &Session, entity_id: &str) -> Element {
-	let label =
-		openbudget_messages::Messages::account_life_settings_title(&openbudget_messages::En);
-	View()
-		.class("flex-row flex-wrap items-center gap-x-3")
-		.child(
-			navigation
-				.link(crate::routes::AccountSettings::new(entity_id), label)
-				.role(Role::Link)
-				.class(BODY)
-				.class("min-h-11 min-w-11 max-w-full justify-center rounded-lg px-2")
-				.class(crate::theme::HOVER_BG_MIST)
-				.child(
-					Text(label)
-						.class("text-base font-semibold")
-						.class(crate::theme::TEXT_BALLPOINT),
-				),
-		)
-		.child(sign_out(navigation, session.clone()).class("min-[600px]:hidden"))
 }
 
 #[component]
@@ -1469,6 +1460,7 @@ pub fn Page(route: &More, navigation: &Navigation) -> Element {
 			// One name on every screen: the phone's tab, the sidebar and
 			// every way back call this page More.
 			.child(calm::title_in("More", crate::theme::GRAPE))
+			.children(navigation::phone_width().then(|| account_settings(navigation, &route.entity_id)))
 			.children(toast)
 			.child(content),
 	);

@@ -250,9 +250,11 @@ async fn account_settings_shows_who_is_signed_in_and_changes_the_password_by_ema
 	LocalSet::new()
 		.run_until(async {
 			let mut api = self_serve_fixture().await;
+			api.session.remember_email("person@example.test");
 			let (mut tester, navigation) = open(&api, AccountSettings::new("home")).await;
-			wait_for(&mut tester, "Signs in with email and password").await;
+			wait_for(&mut tester, "person@example.test").await;
 			tester.find(&Finder::text("Signed in as")).unwrap();
+			absent(&tester, &Finder::text("Signs in with email and password"));
 			absent(&tester, &Finder::text("Unavailable in this build"));
 			crate::components::calm::assert_disabled_controls_say_why(&tester);
 			press(&mut tester, &button("Change password")).await;
@@ -730,19 +732,58 @@ async fn export_without_a_way_to_open_files_says_this_device_cannot_save() {
 }
 
 #[tokio::test]
-async fn more_leads_to_account_settings() {
+async fn a_phone_opens_account_settings_before_the_budget_loads_and_returns_to_more() {
 	LocalSet::new()
 		.run_until(async {
-			let mut api = self_serve_fixture().await;
-			let (mut tester, navigation) = open_more(&api).await;
-			api.only_shell().await;
-			wait_for(&mut tester, "Your account").await;
-			press(&mut tester, &link("Account settings")).await;
-			wait_for(&mut tester, "Export all budgets").await;
+			let api = self_serve_fixture().await;
+			let more = crate::routes::More { entity_id: "home".into() };
+			let (mut tester, navigation) = mount(api.session.clone(), more.clone());
+			resize(&mut tester, 320.0, 568.0);
+			let entry = link("Account settings");
+			let frame = tester.get(&entry).unwrap().frame;
+			assert!(frame.height >= 44.0 && frame.y >= 0.0 && frame.y + frame.height <= 568.0);
+			assert!(frame.y + frame.height <= tester.get(&link("Goals")).unwrap().frame.y);
+			press(&mut tester, &entry).await;
+			wait_for(&mut tester, "Signed in").await;
+			absent(&tester, &Finder::text("Signs in with email and password"));
 			assert_eq!(
 				navigation.current(),
 				Route::AccountSettings(AccountSettings::new("home"))
 			);
+			press(&mut tester, &button("Back to More")).await;
+			assert_eq!(navigation.current(), Route::More(more));
+			assert!(!navigation.can_go_back());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn desktop_account_settings_returns_to_the_budget_screen_that_opened_it() {
+	LocalSet::new()
+		.run_until(async {
+			let api = self_serve_fixture().await;
+			let origin = crate::routes::Reflect::new("home");
+			let (mut tester, navigation) = mount(api.session.clone(), origin.clone());
+			resize(&mut tester, 1440.0, 900.0);
+			press(&mut tester, &link("Account settings")).await;
+			wait_for(&mut tester, "Export all budgets").await;
+			press(&mut tester, &button("Back to Budget")).await;
+			assert_eq!(navigation.current(), Route::Reflect(origin));
+			assert!(!navigation.can_go_back());
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn account_settings_opened_directly_stays_in_its_own_budget() {
+	LocalSet::new()
+		.run_until(async {
+			let api = self_serve_fixture().await;
+			let (mut tester, navigation) = open(&api, AccountSettings::new("home")).await;
+			resize(&mut tester, 1440.0, 900.0);
+			press(&mut tester, &button("Back to More")).await;
+			assert_eq!(navigation.current().href().as_str(), "/budgets/home/more");
+			assert!(!navigation.can_go_back());
 		})
 		.await;
 }
