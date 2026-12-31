@@ -4,7 +4,10 @@ use leptoskit_testing::WidgetTester;
 use tokio::task::LocalSet;
 
 use super::*;
+use crate::routes::Create;
 use crate::routes::More;
+use crate::routes::Plan;
+use crate::routes::Route;
 use crate::test_api::*;
 
 const SOURCE: &str = include_str!("2.4.0.json");
@@ -18,12 +21,15 @@ async fn settings() -> (Fixture, WidgetTester) {
 		},
 	);
 	resize(&mut t, 390., 5500.);
-	if !get().prompt {
-		api.expect("entity/get",Some("test-token"),json!({"entityId":"home"})).await.reply(json!({
-            "id":"home","name":"Sam's Plan","ownerId":"test-user","kind":"individual","countryCode":"GB","timeZone":"Europe/London","accountingMode":"envelope","fiscalYearEndMonth":4,"fiscalYearEndDay":5,"baseCurrencyCode":"GBP","includeInNetWorth":true
-        }));
-		wait_for(&mut t, "This budget").await;
-	}
+	api.expect("entity/get", Some("test-token"), json!({"entityId":"home"}))
+		.await
+		.reply(json!({
+			"id":"home", "name":"Sam's Plan", "ownerId":"test-user", "kind":"individual",
+			"countryCode":"GB", "timeZone":"Europe/London", "accountingMode":"envelope",
+			"fiscalYearEndMonth":4, "fiscalYearEndDay":5, "baseCurrencyCode":"GBP",
+			"includeInNetWorth":true
+		}));
+	wait_for(&mut t, "This budget").await;
 	(api, t)
 }
 
@@ -133,20 +139,55 @@ async fn first_launch_records_version_without_prompt() {
 			restore().await;
 			assert_eq!(stored()["seen"], "2.4.0");
 			restore().await;
-			assert!(!get().prompt);
 			let (_api, t) = settings().await;
+			t.find(&button("What's new")).unwrap();
 			absent(&t, &Finder::test_id("release-notes"));
 		})
 		.await;
 }
 
 #[tokio::test]
-async fn update_shows_every_section_once_got_it_records_version_and_settings_reopens() {
+async fn update_leaves_entry_and_deep_link_destinations_in_place() {
+	LocalSet::new()
+		.run_until(async {
+			install(Some(SOURCE)).await;
+			let api = Fixture::signed_out().await;
+			for (route, expected) in [
+				(Route::Login, Finder::label("Password")),
+				(Route::ResetPassword, button("Send a code")),
+				(Plan::new("home").into(), Finder::label("Password")),
+			] {
+				let (t, navigation) = mount(api.session.clone(), route.clone());
+				t.find(&expected).unwrap();
+				absent(&t, &Finder::test_id("release-notes"));
+				assert_eq!(navigation.current(), route);
+			}
+			let signed_in = Fixture::new().await;
+			let (t, _) = mount(signed_in.session.clone(), Create::new());
+			t.find(&Finder::test_id("setup-step")).unwrap();
+			absent(&t, &Finder::test_id("release-notes"));
+			assert_eq!(stored()["seen"], "0.1.0");
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn update_marks_only_the_settings_action_until_opened_and_notes_reopen() {
 	LocalSet::new()
 		.run_until(async {
 			install(Some(SOURCE)).await;
 			assert_eq!(stored()["seen"], "0.1.0");
-			let (mut api, mut t) = settings().await;
+			let (_api, mut t) = settings().await;
+			absent(&t, &Finder::test_id("release-notes"));
+			let unread = button("What's new in 2.4.0");
+			t.find(&unread).unwrap();
+			press(&mut t, &Finder::aria_role(Role::Checkbox, "Hide amounts")).await;
+			tokio::task::yield_now().await;
+			restore().await;
+			press(&mut t, &unread).await;
+			tokio::task::yield_now().await;
+			assert_eq!(stored()["seen"], "2.4.0");
+			assert_eq!(stored()["hidden"], true);
 			// `find` takes exactly one match, so each section appears once.
 			for text in [
 				"What's new in 2.4.0",
@@ -179,18 +220,19 @@ async fn update_shows_every_section_once_got_it_records_version_and_settings_reo
 			}
 			press(&mut t, &button("Got it")).await;
 			t.pump();
-			api.next().await.fail(500, json!({}));
-			tokio::task::yield_now().await;
-			assert_eq!(stored()["seen"], "2.4.0");
 			restore().await;
 			t.pump();
 			absent(&t, &Finder::test_id("release-notes"));
+			absent(&t, &unread);
 			press(&mut t, &button("What's new")).await;
 			wait_for(&mut t, "See what changed after each update").await;
 			t.find(&Finder::text("What's new in 2.4.0")).unwrap();
+			resize(&mut t, 320., 480.);
+			t.find(&button("Got it")).unwrap();
 			press(&mut t, &button("Close release notes")).await;
 			t.pump();
-			absent(&t, &Finder::test_id("release-notes"));
+			absent(&t, &Finder::test_id("notes-sheet"));
+			assert!(get().money.hidden);
 		})
 		.await;
 }

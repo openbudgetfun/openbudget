@@ -29,10 +29,6 @@ pub(super) fn current() -> Option<Value> {
 	serde_json::from_str(BUNDLED).ok()
 }
 
-pub(super) fn current_available() -> bool {
-	current().is_some()
-}
-
 pub(super) fn title() -> String {
 	En.whats_new_in(release())
 }
@@ -138,9 +134,9 @@ fn inline(
 	}
 }
 
-fn body(notes: Option<Value>) -> Element {
+pub(super) fn content() -> Element {
 	let mut body = View().test_id("release-notes").class("gap-3");
-	let Some(sections) = notes else {
+	let Some(sections) = current() else {
 		return body.child(Text(En.whats_new_missing()));
 	};
 	for section in sections.as_array().into_iter().flatten() {
@@ -161,31 +157,12 @@ fn body(notes: Option<Value>) -> Element {
 	body
 }
 
-pub(super) fn content(done: impl Fn() + Send + Sync + 'static) -> Element {
-	body(current()).child(calm::action(En.whats_new_done()).on_press(done))
-}
-
 /// The title row of the sheet Settings opens, which stays put as it scrolls.
 pub(super) fn header(close: impl Fn() + Send + Sync + 'static) -> Element {
 	View()
 		.class("flex-row items-center justify-between gap-2")
-		.child(calm::section_heading(&title()))
+		.child(calm::section_heading(&title()).class("min-w-0 flex-1"))
 		.child(ledger_layout::icon_button(En.whats_new_close(), Icon::Close).on_press(close))
-}
-
-/// The whole screen, the one time it opens by itself after an update.
-pub(super) fn sheet(done: impl Fn() + Send + Sync + 'static) -> Element {
-	ScrollView()
-		.class("h-screen w-full pt-safe")
-		.class(crate::theme::BODY)
-		.class(crate::theme::BG_PAPER)
-		.class(crate::theme::TEXT_INK)
-		.child(
-			View()
-				.class("w-full max-w-[40rem] self-center gap-3 p-6")
-				.child(calm::title(&title()))
-				.child(content(done)),
-		)
 }
 
 #[cfg(test)]
