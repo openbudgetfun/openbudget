@@ -24,12 +24,49 @@ pub enum LoginStep {
 	SignedIn(AuthSuccess),
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
 pub enum ResetStep {
 	Verify(SecondFactorResponse),
-	Changed { ok: bool },
-	Legacy(()),
+	Changed,
+}
+
+impl ResetStep {
+	// Only an explicit acknowledgement authorizes automatic sign-in. Serde
+	// also accepts positional arrays for structs, so check both object shapes.
+	fn decode(value: &serde_json::Value) -> Result<Self, Error> {
+		let reply = value
+			.as_object()
+			.filter(|fields| fields.len() == 1)
+			.ok_or(Error::InvalidPayload)?;
+		if reply.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+			return Ok(Self::Changed);
+		}
+		let Some(fields) = reply
+			.get("second_factor")
+			.and_then(serde_json::Value::as_object)
+		else {
+			return Err(Error::InvalidPayload);
+		};
+		let response =
+			SecondFactorResponse::deserialize(value).map_err(|_| Error::InvalidPayload)?;
+		let step = &response.second_factor;
+		if fields.len() != 3
+			|| step.expires_in == 0
+			|| step.factors.is_empty()
+			|| step
+				.factors
+				.iter()
+				.enumerate()
+				.any(|(i, factor)| step.factors[..i].contains(factor))
+			|| !step.token.as_deref().is_some_and(|token| {
+				!token.is_empty()
+					&& token
+						.bytes()
+						.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+			}) {
+			return Err(Error::InvalidPayload);
+		}
+		Ok(Self::Verify(response))
+	}
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -118,8 +155,8 @@ impl Client {
 	}
 
 	pub async fn reset_step(&self, token: &str, password: &str) -> Result<ResetStep, Error> {
-		let step = self
-			.call(
+		let reply = self
+			.call_value(
 				"emailIdp",
 				"finishPasswordReset",
 				&serde_json::json!({
@@ -128,10 +165,7 @@ impl Client {
 				None,
 			)
 			.await?;
-		match step {
-			ResetStep::Changed { ok: false } => Err(Error::InvalidPayload),
-			_ => Ok(step),
-		}
+		ResetStep::decode(&reply)
 	}
 
 	pub async fn passkey_options(&self, second: Option<String>) -> Result<PasskeyOptions, Error> {
@@ -160,13 +194,25 @@ impl Client {
 	}
 
 	pub async fn complete_login(&self, token: String, proof: Proof) -> Result<AuthSuccess, Error> {
-		self.call(
-			"auth",
-			"challenge",
-			&Challenge::Complete { token, proof },
-			None,
-		)
-		.await
+		let request = serde_json::to_value(Challenge::Complete { token, proof })
+			.map_err(|_| Error::InvalidPayload)?;
+		let reply = self.call_value("auth", "challenge", &request, None).await?;
+		// A deferred reset may have committed even if its response is unusable.
+		if !reply.is_object() || reply.get("second_factor").is_some() || reply.get("ok").is_some() {
+			return Err(Error::InvalidPayload);
+		}
+		let login = AuthSuccess::deserialize(&*reply).map_err(|_| Error::InvalidPayload)?;
+		if login.token.trim().is_empty()
+			|| login.auth_user_id.trim().is_empty()
+			|| login.auth_strategy.trim().is_empty()
+			|| login
+				.refresh_token
+				.as_deref()
+				.is_none_or(|token| token.trim().is_empty())
+		{
+			return Err(Error::InvalidPayload);
+		}
+		Ok(login)
 	}
 
 	pub async fn verification(&self, token: &str, action: &Change) -> Result<Changed, Error> {

@@ -12,6 +12,9 @@ use crate::components::passkeys;
 struct Pending {
 	step: SecondFactor,
 	email: Option<String>,
+	// A deferred reset changes the password on completion. A challenge
+	// from the login after a confirmed reset is an ordinary sign-in.
+	deferred_reset: Option<RwSignal<EmailCodeStep>>,
 }
 
 #[derive(Clone, Copy)]
@@ -44,11 +47,21 @@ impl Verification {
 
 impl Interaction {
 	pub(super) fn pending(&mut self, step: SecondFactorResponse, email: Option<String>) {
+		self.challenge(step, email, None);
+	}
+
+	pub(super) fn challenge(
+		&mut self,
+		step: SecondFactorResponse,
+		email: Option<String>,
+		deferred_reset: Option<RwSignal<EmailCodeStep>>,
+	) {
 		self.finish();
 		self.entry.verification.code.set(String::new());
 		self.entry.verification.pending.set(Some(Pending {
 			step: step.second_factor,
 			email,
+			deferred_reset,
 		}));
 	}
 }
@@ -160,54 +173,65 @@ impl Entry {
 			}
 			let client = session.client();
 			let token = pending.as_ref().and_then(|p| p.step.token.clone());
+			let reset = pending.as_ref().and_then(|p| p.deferred_reset);
+			let mut completing = false;
 			let result = async {
-				if by_code {
-					return client
-						.complete_login(
-							token.ok_or(Error::InvalidPayload)?,
-							Proof::Code {
-								code: code.trim().to_owned(),
-							},
-						)
-						.await
-						.map(Some);
-				}
-				let options = client.passkey_options(token.clone()).await?;
-				if !interaction.current() {
-					return Ok(None);
-				}
-				let Some(credential) = passkeys::get(options.options).await else {
-					return Ok(None);
-				};
-				if !interaction.current() {
-					return Ok(None);
-				}
-				match attempt {
-					Attempt::SignIn(_) => {
-						client
+				let proof = if by_code {
+					Proof::Code {
+						code: code.trim().to_owned(),
+					}
+				} else {
+					let options = client.passkey_options(token.clone()).await?;
+					if !interaction.current() {
+						return Ok(None);
+					}
+					let Some(credential) = passkeys::get(options.options).await else {
+						return Ok(None);
+					};
+					if !interaction.current() {
+						return Ok(None);
+					}
+					if matches!(attempt, Attempt::SignIn(_)) {
+						return client
 							.passkey_login(options.token.ok_or(Error::InvalidPayload)?, credential)
 							.await
-							.map(Some)
+							.map(Some);
 					}
-					_ => {
-						client
-							.complete_login(
-								token.ok_or(Error::InvalidPayload)?,
-								Proof::Passkey {
-									credential: Box::new(credential),
-								},
-							)
-							.await
-							.map(Some)
+					Proof::Passkey {
+						credential: Box::new(credential),
 					}
-				}
+				};
+				// Fetching passkey options cannot complete the reset.
+				completing = true;
+				client
+					.complete_login(token.ok_or(Error::InvalidPayload)?, proof)
+					.await
+					.map(Some)
 			}
 			.await;
 			if !interaction.received(&result) {
 				return;
 			}
+			if let (Some(step), Err(error)) = (reset, &result) {
+				let expired = matches!(error, Error::Server { status: 410, .. });
+				if expired || (completing && !definitely_refused(error)) {
+					verification.clear();
+					let message = if expired {
+						step.set(EmailCodeStep::Restart);
+						"Verification expired. Start a new password reset."
+					} else {
+						step.set(EmailCodeStep::Recover);
+						RESET_UNCONFIRMED
+					};
+					problem.set(Some((Part::Form, message.into())));
+					return;
+				}
+			}
 			let message = match result {
 				Ok(Some(login)) => {
+					if let Some(step) = reset {
+						step.set(EmailCodeStep::Changed);
+					}
 					if let Attempt::SignIn(password) = attempt {
 						password.set(String::new());
 					}

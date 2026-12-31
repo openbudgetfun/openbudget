@@ -1025,19 +1025,12 @@ impl Client {
 		finish_password_reset_token: &str,
 		new_password: &str,
 	) -> Result<(), Error> {
-		let acknowledgement = self
-			.call_value(
-				"emailIdp",
-				"finishPasswordReset",
-				&serde_json::json!({
-					"finishPasswordResetToken": finish_password_reset_token, "newPassword": new_password,
-				}),
-				None,
-			)
-			.await?;
-		match acknowledgement.get("ok") {
-			Some(serde_json::Value::Bool(true)) => Ok(()),
-			_ => Err(Error::InvalidPayload),
+		match self
+			.reset_step(finish_password_reset_token, new_password)
+			.await?
+		{
+			verification::ResetStep::Changed => Ok(()),
+			verification::ResetStep::Verify(_) => Err(Error::InvalidPayload),
 		}
 	}
 

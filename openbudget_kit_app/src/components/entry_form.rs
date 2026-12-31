@@ -114,6 +114,8 @@ enum Failure {
 	Away(&'static str),
 }
 
+const RESET_UNCONFIRMED: &str = "OpenBudget could not confirm whether your password changed.";
+
 // Timeouts and disconnected clients do not prove refusal.
 fn definitely_refused(error: &Error) -> bool {
 	matches!(error, Error::Server { status, .. }
@@ -750,8 +752,10 @@ pub(crate) enum EmailCodeStep {
 	Email,
 	Code,
 	Password,
-	/// The reset may have taken effect, or its code can no longer be used.
+	/// The reset may have taken effect, but the reply was lost.
 	Recover,
+	/// The server refused this attempt and the proof cannot be reused.
+	Restart,
 	/// The password changed, but signing in with it did not go through.
 	Changed,
 }
@@ -838,7 +842,10 @@ impl EmailCodeFlow {
 			return;
 		}
 		let step = if resend { EmailCodeStep::Email } else { shown };
-		if matches!(step, EmailCodeStep::Changed | EmailCodeStep::Recover) {
+		if matches!(
+			step,
+			EmailCodeStep::Changed | EmailCodeStep::Recover | EmailCodeStep::Restart
+		) {
 			return;
 		}
 		let session = entry.session.clone();
@@ -942,10 +949,10 @@ impl EmailCodeFlow {
 					self.password.set(String::new());
 					self.token.set(String::new());
 					self.step.set(EmailCodeStep::Email);
-					interaction.pending(step, Some(email));
+					interaction.challenge(step, Some(email), Some(self.step));
 					return;
 				}
-				Ok(EmailCodeOutcome::Reset(_)) => {
+				Ok(EmailCodeOutcome::Reset(ResetStep::Changed)) => {
 					// Keep the same permit through the existing one-time sign-in.
 					let login = client.login_step(&email, &password).await;
 					if !interaction.received(&login) {
@@ -972,17 +979,24 @@ impl EmailCodeFlow {
 					let finishing_reset = config.kind == EmailCodeKind::ResetPassword
 						&& step == EmailCodeStep::Password;
 					let (part, message) = match failure(&error) {
-						_ if finishing_reset && !definitely_refused(&error) => (
-							Part::Form,
-							"OpenBudget could not confirm whether your password changed.".into(),
-						),
+						_ if finishing_reset && !definitely_refused(&error) => {
+							(Part::Form, RESET_UNCONFIRMED.into())
+						}
+						// Only a typed password-policy rejection gives back the proof.
+						_ if finishing_reset && !matches!(error, Error::Server { status: 400, .. }) => {
+							(config.refused)(step, None)
+						}
 						Failure::Away(message) => (Part::Form, message.into()),
 						Failure::Refused(exception) => (config.refused)(step, exception),
 					};
 					if finishing_reset && part == Part::Form {
 						self.password.set(String::new());
 						self.token.set(String::new());
-						self.step.set(EmailCodeStep::Recover);
+						self.step.set(if definitely_refused(&error) {
+							EmailCodeStep::Restart
+						} else {
+							EmailCodeStep::Recover
+						});
 					}
 					self.fields.report(self.problem, part, message);
 					return;
@@ -1045,7 +1059,7 @@ impl EmailCodeFlow {
 			EmailCodeStep::Email => (1, config.step_hints[0]),
 			EmailCodeStep::Code => (2, config.step_hints[1]),
 			EmailCodeStep::Password => (3, config.step_hints[2]),
-			EmailCodeStep::Recover => (3, "Sign in or get a new code"),
+			EmailCodeStep::Recover | EmailCodeStep::Restart => (3, "Sign in or get a new code"),
 			EmailCodeStep::Changed => (3, config.step_hints[3]),
 		};
 		let (back_label, back_route) = config.kind.back();
@@ -1072,13 +1086,15 @@ impl EmailCodeFlow {
 		}
 
 		let main = match step {
-			EmailCodeStep::Recover => View()
+			EmailCodeStep::Recover | EmailCodeStep::Restart => View()
 				.class("gap-4")
 				.children(problem.clone().map(|(_, message)| error_text(message)))
 				.child(
-					Text(
-						"Try signing in with your new password first. If that does not work, send a new code.",
-					)
+					Text(if step == EmailCodeStep::Recover {
+						"Try signing in with your new password first. If that does not work, send a new code."
+					} else {
+						"Sign in with your current password or send a new code to start again."
+					})
 					.class("text-base"),
 				),
 			EmailCodeStep::Email => {
@@ -1145,7 +1161,7 @@ impl EmailCodeFlow {
 				}))
 		});
 		let to_login = navigation.clone();
-		if step == EmailCodeStep::Recover {
+		if matches!(step, EmailCodeStep::Recover | EmailCodeStep::Restart) {
 			let recovery = main
 				.child(SketchButton("Sign in").on_press(move || to_login.replace(Login)))
 				.children(again);
