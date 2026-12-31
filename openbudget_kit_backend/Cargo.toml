@@ -20,7 +20,8 @@ http-body-util = "0.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 leptoskit_agent_ui = { workspace = true }
-leptoskit_auth = { workspace = true, features = ["server", "password", "axum", "oauth"] }
+leptoskit_auth = { workspace = true, features = ["server", "password", "axum", "oauth", "passkey"] }
+leptoskit_config = { workspace = true }
 leptoskit_db = { workspace = true, features = ["server", "postgres", "sqlite"] }
 leptoskit_idp = { workspace = true, features = ["server", "axum"] }
 leptoskit_mcp = { workspace = true, features = ["agent-ui", "server"] }
@@ -62,6 +63,7 @@ rlimit = "0.11"
 rustix = { version = "1", default-features = false, features = ["std", "process"] }
 
 [dev-dependencies]
+data-encoding = "2"
 image-webp = "0.2"
 openbudget-reader-client = { path = "../crates/reader-client" }
 openbudget-scan = { path = "../crates/scan" }

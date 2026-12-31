@@ -1113,3 +1113,30 @@ async fn each_sign_in_carries_the_servers_setting() {
 	api.session.sign_in(credentials("test-token"));
 	assert!(!api.session.self_serve_deletion());
 }
+
+#[tokio::test]
+async fn account_verification_is_opt_in_and_requires_confirmation_to_remove_a_method() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = self_serve_fixture().await;
+			let (mut ui, _) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut ui, "Two-step verification").await;
+			api.only_shell().await;
+			press(&mut ui, &button("Manage verification")).await;
+			api.account_call("auth/verification", json!({"action":"status"}))
+				.await
+				.reply(json!({
+					"result":"status","fresh":true, "passkeys":[],
+					"status":{"totp":true,"recovery_codes":7,"passkeys":0}
+				}));
+			wait_for(&mut ui, "Remove authenticator app").await;
+			absent(&ui, &button("Add a passkey"));
+			press(&mut ui, &button("Remove authenticator app")).await;
+			wait_for(&mut ui, "Remove authenticator").await;
+			api.only_shell().await;
+			press(&mut ui, &button("Close verification")).await;
+			wait_for(&mut ui, "Manage verification").await;
+			api.only_shell().await;
+		})
+		.await;
+}

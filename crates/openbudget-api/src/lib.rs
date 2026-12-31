@@ -10,6 +10,7 @@ pub mod ledger;
 pub mod receipt;
 pub mod spending_cuts;
 pub mod tax;
+pub mod verification;
 
 mod account_lifecycle;
 mod accounts;

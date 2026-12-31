@@ -689,3 +689,98 @@ async fn a_deleted_account_leaves_no_saved_sign_in_on_the_device() {
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn verification_rotates_the_current_binding_without_persisting_codes() {
+	use openbudget_api::verification::Change;
+	use openbudget_api::verification::Changed;
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::signed_out().await;
+			let store = Store::test();
+			let session = signed_in(&api, &store).await;
+			let generation = session.generation();
+			let before = store.read().await.unwrap().unwrap();
+			let task = {
+				let session = session.clone();
+				tokio::task::spawn_local(async move {
+					session
+						.verification(
+							generation,
+							Change::ConfirmTotp {
+								code: "123456".into(),
+							},
+						)
+						.await
+				})
+			};
+			let request = api
+				.expect(
+					"auth/verification",
+					Some(&test_secret(1, "access")),
+					json!({"action":"confirmTotp","code":"123456"}),
+				)
+				.await;
+			request.reply(
+				json!({"result":"rotated","login":login(2,"first"),"codes":{"codes":["TESTS-ONLY1"]}}),
+			);
+			assert!(matches!(
+				task.await.unwrap().unwrap(),
+				Changed::Rotated { codes: Some(_), .. }
+			));
+			let after = store.read().await.unwrap().unwrap();
+			assert_eq!(before.binding, after.binding);
+			assert_eq!(session.generation(), generation);
+			assert_eq!(after.refresh.unwrap().expose(), test_secret(2, "refresh"));
+			assert_eq!(
+				session.begin_request_for(generation).unwrap(),
+				test_secret(2, "access")
+			);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn failed_verification_rotation_never_keeps_using_a_retired_session() {
+	use openbudget_api::verification::Change;
+	use openbudget_api::verification::Proof;
+	for other_account in [false, true] {
+		let mut api = Fixture::signed_out().await;
+		let store = Store::test();
+		let session = signed_in(&api, &store).await;
+		let generation = session.generation();
+		let verify = session.verification(
+			generation,
+			Change::StepUp {
+				proof: Proof::Code {
+					code: "123456".into(),
+				},
+			},
+		);
+		let response = async {
+			let request = api.next().await;
+			let account = if other_account {
+				"second"
+			} else {
+				store.fail_next_credential_write();
+				"first"
+			};
+			request.reply(json!({"result":"rotated","login":login(2,account),"codes":null}));
+		};
+		let (answer, ()) = futures::join!(verify, response);
+		assert!(answer.is_err());
+		assert!(!session.is_signed_in());
+		assert!(session.expired());
+		assert_eq!(
+			store
+				.read()
+				.await
+				.unwrap()
+				.unwrap()
+				.refresh
+				.unwrap()
+				.expose(),
+			test_secret(1, "refresh")
+		);
+	}
+}

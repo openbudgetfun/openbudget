@@ -19,7 +19,6 @@ use leptoskit_auth::Account as AuthAccount;
 use leptoskit_auth::Auth;
 use leptoskit_auth::Keys;
 use leptoskit_auth::Mailbox;
-use leptoskit_auth::PasswordOptions;
 use leptoskit_auth::SessionToken;
 use leptoskit_idp::Idp;
 use openbudget_db::Account;
@@ -236,12 +235,21 @@ impl RoleLevel {
 	}
 }
 
+#[derive(Default)]
+struct SessionCache {
+	entries: HashMap<[u8; 32], (Id<AuthAccount>, Instant)>,
+	// A lookup already in flight at rotation must not put a retired token back.
+	last_eviction: Option<Instant>,
+}
+
 /// Core shared state for the native LeptosKit OpenBudget backend.
 #[derive(Clone)]
 pub struct BackendState {
 	pub db: Db,
 	pub auth: Auth,
 	pub(super) provider_package: &'static str,
+	/// The site and the relying party must trust the same signed native apps.
+	pub native_apps: Arc<leptoskit_config::NativeConfig>,
 	pub idp: Idp,
 	/// Apple's published keys, for its server-to-server notices.
 	pub apple_keys: Arc<dyn super::apple_notifications::AppleKeys>,
@@ -259,7 +267,7 @@ pub struct BackendState {
 	/// Independent of code delivery so support requests cannot starve sign-in.
 	pub(crate) deletion_throttle: AuthSendThrottle,
 	/// Bounded short-TTL cache of verified session tokens (`sha256(token) -> (user_id, at)`).
-	session_cache: Arc<RwLock<HashMap<[u8; 32], (Id<AuthAccount>, Instant)>>>,
+	session_cache: Arc<RwLock<SessionCache>>,
 	/// Bounded short-TTL cache of verified entity memberships (`(user_id, entity_id) -> (Entity, role, at)`).
 	entity_cache: Arc<RwLock<HashMap<(Id<AuthAccount>, Id<Entity>), (Entity, String, Instant)>>>,
 	/// Each recently read budget's months, already added up.
@@ -307,6 +315,7 @@ impl BackendState {
 		let auth = Auth::builder(&db, Keys::single("openbudget", key_arr))
 			.origin(&origin)
 			.app_name("OpenBudget")
+			.automatic_passkeys(false)
 			.mailer(mailbox.clone())
 			// On for `Auth::delete_own_account`, which `settings/deleteAccount`
 			// calls for its recent sign-in check. The library's own
@@ -316,13 +325,24 @@ impl BackendState {
 			// OpenBudget's erasure in the same transaction.
 			.account_deletion(true)
 			.on_delete_account::<super::lifecycle::AccountErasure>()
-			.passwords(PasswordOptions {
-				min_length: 8,
-				breach_check: false,
-				confirm_new_devices: false,
-			});
+			.passwords(super::auth::password_options());
 		let (auth, provider_package) = super::providers::configure(auth, &origin, &lookup);
+		let mut native = leptoskit_config::LeptoskitConfig::from_toml(
+			include_str!("../../../leptoskit.toml"),
+			std::path::Path::new("."),
+		)
+		.map_err(|_| "Invalid application configuration")?
+		.native;
+		if native.package_id != provider_package || !origin.starts_with("https://") {
+			native.apple_team_id = None;
+			native.android_certificates.clear();
+		}
 		let auth = auth
+			.native_apps(leptoskit_auth::NativeApps {
+				package_id: provider_package.into(),
+				apple_team_id: native.apple_team_id.clone(),
+				android_certificates: native.android_certificate_digests(),
+			})
 			.build()
 			.map_err(|e| format!("failed to initialize leptoskit_auth: {e}"))?;
 
@@ -336,6 +356,7 @@ impl BackendState {
 			db,
 			auth,
 			provider_package,
+			native_apps: Arc::new(native),
 			idp,
 			apple_keys: Arc::new(super::apple_notifications::FetchAppleKeys::default()),
 			mailbox,
@@ -346,7 +367,7 @@ impl BackendState {
 			fx_cache: Arc::new(RwLock::new(HashMap::new())),
 			auth_send_throttle: AuthSendThrottle::default(),
 			deletion_throttle: AuthSendThrottle::default(),
-			session_cache: Arc::new(RwLock::new(HashMap::new())),
+			session_cache: Arc::default(),
 			entity_cache: Arc::new(RwLock::new(HashMap::new())),
 			month_facts: super::budget::KeptFacts::default(),
 			kept_answers: super::reads::KeptAnswers::default(),
@@ -393,7 +414,7 @@ impl BackendState {
 		let now = Instant::now();
 		if CACHED_READ.try_with(|()| ()).is_ok()
 			&& let Ok(cache) = self.session_cache.read()
-			&& let Some(&(account_id, cached_at)) = cache.get(&key)
+			&& let Some(&(account_id, cached_at)) = cache.entries.get(&key)
 			&& now.duration_since(cached_at) < AUTH_CACHE_TTL
 		{
 			return Ok(account_id);
@@ -406,7 +427,10 @@ impl BackendState {
 			.await?
 			.ok_or_else(ApiError::auth_required)?;
 
-		if let Ok(mut cache) = self.session_cache.write() {
+		if let Ok(mut cache) = self.session_cache.write()
+			&& cache.last_eviction.is_none_or(|at| at < now)
+		{
+			let cache = &mut cache.entries;
 			if cache.len() >= AUTH_CACHE_MAX && !cache.contains_key(&key) {
 				cache.retain(|_, (_, at)| now.duration_since(*at) < AUTH_CACHE_TTL);
 				if cache.len() >= AUTH_CACHE_MAX {
@@ -422,14 +446,16 @@ impl BackendState {
 	pub fn invalidate_session_token(&self, raw: &str) {
 		let key: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
 		if let Ok(mut cache) = self.session_cache.write() {
-			cache.remove(&key);
+			cache.last_eviction = Some(Instant::now());
+			cache.entries.remove(&key);
 		}
 	}
 
 	/// Immediately evicts all cached session tokens belonging to `user_id`.
 	pub fn invalidate_user_sessions(&self, user_id: Id<AuthAccount>) {
 		if let Ok(mut cache) = self.session_cache.write() {
-			cache.retain(|_, (uid, _)| *uid != user_id);
+			cache.last_eviction = Some(Instant::now());
+			cache.entries.retain(|_, (uid, _)| *uid != user_id);
 		}
 	}
 

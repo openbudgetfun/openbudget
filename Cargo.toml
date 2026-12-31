@@ -59,6 +59,7 @@ leptoskit_plugin_deep_link = { version = "0.5.2", default-features = false }
 leptoskit_plugin_document_picker = { version = "0.5.2", default-features = false }
 leptoskit_plugin_http = { version = "0.5.2", default-features = false }
 leptoskit_plugin_linking = { version = "0.5.2", default-features = false }
+leptoskit_plugin_passkeys = { version = "0.5.2", default-features = false }
 leptoskit_plugin_secure_store = { version = "0.5.2", default-features = false }
 leptoskit_plugin_store = { version = "0.5.2", default-features = false }
 leptoskit_plugin_web_auth = { version = "0.5.2", default-features = false }

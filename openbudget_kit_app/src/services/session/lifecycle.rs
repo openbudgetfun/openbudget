@@ -771,3 +771,82 @@ impl Session {
 			.await;
 	}
 }
+
+impl Session {
+	/// Serialize security changes with refresh, including across browser tabs.
+	/// Elevation replaces both credentials in the existing binding. Keeping
+	/// its generation preserves the mounted view that receives backup codes.
+	pub(crate) async fn verification(
+		&self,
+		generation: u64,
+		action: openbudget_api::verification::Change,
+	) -> Result<openbudget_api::verification::Changed, SessionError> {
+		use openbudget_api::verification::Change;
+		use openbudget_api::verification::Changed;
+
+		self.ensure_current(generation)?;
+		if matches!(action, Change::Status) {
+			return self
+				.request(|client, token| {
+					async move { client.verification(&token, &Change::Status).await }
+				})
+				.await;
+		}
+		let _guard = self.refresh.lock().await;
+		let (old, binding) = self.authenticated(generation)?;
+		let store = binding
+			.as_ref()
+			.map_or_else(|| self.store.clone(), |login| login.store.clone());
+		let session = self.clone();
+		store
+			.exclusive(async move {
+				let reply = session
+					.request_once(generation, |client, token| {
+						async move { client.verification(&token, &action).await }
+					})
+					.await?;
+				let Changed::Rotated { login, .. } = &reply else {
+					return Ok(reply);
+				};
+				if login.auth_user_id != old.auth_user_id || login.refresh_token.is_none() {
+					session.expire(generation);
+					return Err(SessionError::Changed);
+				}
+				let next = Credentials::from(login.clone());
+				if let Some(saved) = binding {
+					let write = next.clone();
+					let current = session.clone();
+					let installed = saved
+						.store
+						.clone()
+						.mutate(async move {
+							current.ensure_current(generation)?;
+							let record = saved.current().await?.ok_or(SessionError::Changed)?;
+							if record.refresh != old.refresh {
+								return Err(SessionError::Changed);
+							}
+							let rotated = write
+								.record(&saved, record.signed_in_at)
+								.ok_or(SessionError::Changed)?;
+							saved.store.write(&rotated).await?;
+							Ok::<_, SessionError>(())
+						})
+						.await;
+					if let Err(error) = installed
+						.map_err(SessionError::from)
+						.and_then(|result| result)
+					{
+						session.expire(generation);
+						return Err(error);
+					}
+				}
+				let mut state = session.lock_state();
+				if state.generation != generation || state.credentials.is_none() {
+					return Err(SessionError::Changed);
+				}
+				state.credentials = Some(next);
+				Ok(reply)
+			})
+			.await?
+	}
+}

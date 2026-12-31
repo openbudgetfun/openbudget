@@ -11,6 +11,7 @@ crate-type = ["rlib", "cdylib"]
 default = []
 web = [
   "leptoskit/web",
+  "leptoskit_auth/web",
   "leptoskit_router/web",
   "openbudget-api/browser",
   "openbudget-reader-client/browser",
@@ -32,6 +33,7 @@ native = [
   "dep:leptoskit_plugin_deep_link",
   "dep:leptoskit_plugin_linking",
   "dep:leptoskit_plugin_web_auth",
+  "dep:leptoskit_plugin_passkeys",
   "dep:leptoskit_plugin_web_browser",
   "leptoskit_plugin_document_picker/guest",
   "leptoskit_bridge/guest",
@@ -78,6 +80,7 @@ openbudget-widgets = { path = "../crates/widgets" }
 openbudget_messages = { path = "../crates/messages" }
 
 leptoskit = { workspace = true }
+leptoskit_auth = { workspace = true, features = ["client"] }
 leptoskit_plugin_gemma = { path = "../crates/gemma" }
 leptoskit_router = { workspace = true }
 leptoskit_skribble = { workspace = true }
@@ -88,6 +91,7 @@ wasm-bindgen = { version = "=0.2.129", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 jiff = { version = "0.2.46", default-features = false, features = ["tzdb-bundle-always"], optional = true }
+leptoskit_plugin_passkeys = { workspace = true, optional = true, features = ["guest"] }
 wasm-bindgen-futures = { version = "0.4", optional = true }
 js-sys = { version = "0.3", optional = true }
 # Wallets in the browser, to pay for a plan with USDC.
