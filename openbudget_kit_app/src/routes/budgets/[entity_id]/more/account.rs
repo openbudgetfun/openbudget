@@ -69,17 +69,27 @@ pub fn Page(route: &AccountSettings, navigation: &Navigation) -> Element {
 	let generation = session.generation();
 	let export = remember_keyed(&(&route.entity_id, generation, "account-export"), Export::default);
 
-	let back = {
+	// The sidebar can open this page from anywhere in the budget. On the
+	// web the router knows its history depth but does not expose the route.
+	let from_budget = match navigation.previous() {
+		Some(AppRoute::More(_) | AppRoute::DeleteAccount(_) | AppRoute::AccountSettings(_)) => {
+			false
+		}
+		Some(from) => navigation::entity_id(&from).as_ref() == Some(&route.entity_id),
+		None => navigation.can_go_back() && !navigation::phone_width(),
+	};
+	let more = More {
+		entity_id: route.entity_id.clone(),
+	};
+	let back = if from_budget {
 		let navigation = navigation.clone();
-		let entity_id = route.entity_id.clone();
-		calm::back_action("More").on_press(move || {
-			navigation::return_to(
-				&navigation,
-				More {
-					entity_id: entity_id.clone(),
-				},
-			)
+		calm::back_action("Budget").on_press(move || {
+			if !navigation.back() {
+				navigation.replace(more.clone());
+			}
 		})
+	} else {
+		calm::back(navigation, "More", more)
 	};
 	let header = View()
 		.class("w-full gap-1.5")
@@ -202,10 +212,19 @@ fn identity(session: &session::Session, entity_id: &str) -> Element {
 		.next()
 		.map(|c| c.to_uppercase().to_string())
 		.unwrap_or_else(|| "·".to_owned());
+	let (heading, label) = if email.is_empty() {
+		(
+			En.account_life_signed_in(),
+			En.account_life_signed_in().to_owned(),
+		)
+	} else {
+		let heading = En.account_life_signed_in_as();
+		(heading, format!("{heading}: {email}"))
+	};
 	let (fill, ink) = crate::theme::SUN.badge();
 	let face = View()
 		.role(Role::Group)
-		.aria_label(format!("{}: {email}", En.account_life_signed_in_as()))
+		.aria_label(label)
 		.class("w-full flex-row items-center gap-4 px-4 py-4")
 		.child(
 			View()
@@ -223,16 +242,11 @@ fn identity(session: &session::Session, entity_id: &str) -> Element {
 			View()
 				.class("min-w-0 flex-1 gap-0.5")
 				.child(
-					Text(En.account_life_signed_in_as())
+					Text(heading)
 						.class("text-sm font-semibold")
 						.class(crate::theme::TEXT_INK_2),
 				)
-				.child(Text(email).class("w-full text-lg font-bold"))
-				.child(
-					Text(En.account_life_sign_in_method())
-						.class("text-sm")
-						.class(crate::theme::TEXT_INK_2),
-				),
+				.children((!email.is_empty()).then(|| Text(email).class("w-full text-lg font-bold"))),
 		);
 	sticker(crate::theme::GRAPE, 41, face)
 }

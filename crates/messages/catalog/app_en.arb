@@ -998,7 +998,7 @@
   },
   "accountLifeSettingsTitle": "Account settings",
   "accountLifeSignedInAs": "Signed in as",
-  "accountLifeSignInMethod": "Signs in with email and password",
+  "accountLifeSignedIn": "Signed in",
   "accountLifePasswordTitle": "Password",
   "accountLifePasswordBody": "Change it with a code sent to your email.",
   "accountLifeChangePassword": "Change password",

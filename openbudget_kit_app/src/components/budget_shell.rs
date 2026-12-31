@@ -73,6 +73,7 @@ enum Section {
 	Invoices,
 	Taxes,
 	More,
+	AccountSettings,
 }
 
 impl Section {
@@ -97,6 +98,7 @@ impl Section {
 			| Route::Receipts(_) => Self::Books,
 			Route::Invoices(_) => Self::Invoices,
 			Route::Tax(_) | Route::TaxProfile(_) => Self::Taxes,
+			Route::AccountSettings(_) | Route::DeleteAccount(_) => Self::AccountSettings,
 			Route::More(_)
 			| Route::InboxReceipts(_)
 			| Route::CutSpending(_)
@@ -131,7 +133,7 @@ impl Section {
 			Self::Books => TEAL,
 			Self::Invoices => INDIGO,
 			Self::Taxes => ORANGE,
-			Self::More => GRAPE,
+			Self::More | Self::AccountSettings => GRAPE,
 		}
 	}
 
@@ -172,6 +174,11 @@ impl Section {
 			}
 			Self::Taxes => (Tax { entity_id }.into(), "Taxes", Icon::Taxes),
 			Self::More => (More { entity_id }.into(), "More", Icon::More),
+			Self::AccountSettings => (
+				AccountSettings::new(entity_id).into(),
+				En.account_life_settings_title(),
+				Icon::Settings,
+			),
 		}
 	}
 }
@@ -318,6 +325,7 @@ impl Shell<'_> {
 					| Section::Books
 					| Section::Invoices
 					| Section::Taxes
+					| Section::AccountSettings
 			) {
 			return (section == Section::More).then_some(Current::Location);
 		}
@@ -1023,16 +1031,25 @@ impl Shell<'_> {
 			)
 		});
 
-		View()
+		let account = self.link(Section::AccountSettings, mode).class("min-h-11");
+		let controls = View()
 			.class(if mode == NavMode::Sidebar {
-				"shrink-0 flex-row items-center justify-between gap-1 px-3 py-2.5"
+				"flex-row items-center justify-between gap-1"
 			} else {
-				"shrink-0 items-center p-1"
+				"items-center"
 			})
-			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
 			.child(settings)
 			.child(sign_out)
-			.children(toggle)
+			.children(toggle);
+		View()
+			.class(if mode == NavMode::Sidebar {
+				"shrink-0 px-3 py-2.5"
+			} else {
+				"shrink-0 p-1"
+			})
+			.child(calm::rule(calm::Rule::Light).class("absolute left-0 top-0"))
+			.child(account)
+			.child(controls)
 	}
 }
 
