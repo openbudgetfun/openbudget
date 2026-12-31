@@ -23,6 +23,7 @@ use leptoskit_auth::Account as AuthAccount;
 use openbudget_db::Entity;
 use openbudget_db::Id;
 use openbudget_db::Tx;
+use openbudget_db::UserSettings;
 use openbudget_money::MAX_SAFE_MINOR;
 use serde_json::Value;
 use serde_json::json;
@@ -74,12 +75,33 @@ pub(super) fn currency(raw: &str) -> Result<&'static openbudget_money::Currency>
 		.ok_or_else(|| ApiError::validation(format!("Unsupported currency: {}", raw.trim())))
 }
 
-async fn reporting(tx: &Tx, user: User, args: &Value) -> Result<&'static str> {
+/// Authorize before creating settings. A serializable snapshot cannot see
+/// a concurrent first insert even after waiting for the settings lock.
+/// Only on first use, close it, initialize separately, then read access,
+/// currency and all the figures together in a fresh read-only snapshot.
+async fn reporting_snapshot<T, F>(
+	state: &BackendState,
+	user: User,
+	args: &Value,
+	prepare: impl Fn() -> F,
+) -> Result<(Tx, T, &'static str)>
+where
+	F: Future<Output = Result<(Tx, T)>>,
+{
+	let (tx, scope) = prepare().await?;
 	if !args["currencyCode"].is_null() {
-		return Ok(currency(args["currencyCode"].as_str().unwrap_or_default())?.code);
+		let code = currency(args["currencyCode"].as_str().unwrap_or_default())?.code;
+		return Ok((tx, scope, code));
 	}
-	let code = super::household::reporting_currency(tx, user).await?;
-	Ok(currency(&code)?.code)
+	let settings = || UserSettings::query().filter(|s| s.user_id.eq(user));
+	if let Some(row) = settings().first(&tx).await? {
+		return Ok((tx, scope, currency(&row.reporting_currency_code)?.code));
+	}
+	tx.commit().await?;
+	super::household::load_settings(state, user).await?;
+	let (tx, scope) = prepare().await?;
+	let row = settings().one(&tx).await?;
+	Ok((tx, scope, currency(&row.reporting_currency_code)?.code))
 }
 
 fn safe(amount: i128, context: &str) -> Result<i64> {
@@ -127,7 +149,23 @@ async fn call(
 		("report", "netWorth" | "netWorthHistory") => {
 			worth::read(state, user, args, method == "netWorthHistory", now).await?
 		}
-		("report", "spending" | "monthSummaries" | "ageOfMoney" | "cryptoBreakdown") => {
+		("report", "cryptoBreakdown") => {
+			let id = parse_id(args["entityId"].as_str().unwrap_or_default(), "entityId")?;
+			let (tx, entity, report) = reporting_snapshot(state, user, args, || async {
+				let tx = state.db.begin_serializable().await?;
+				let entity = worth::authorized(&tx, user, vec![id]).await?.remove(0);
+				Ok((tx, entity))
+			})
+			.await?;
+			let day = today(Some(&entity), now)?;
+			let view = crypto::read(&tx, id, args, report, day, now).await?;
+			reads::finish(tx).await?;
+			if view["isComplete"] == false {
+				fx::enqueue(state, day, now)
+			}
+			view
+		}
+		("report", "spending" | "monthSummaries" | "ageOfMoney") => {
 			let id = parse_id(args["entityId"].as_str().unwrap_or_default(), "entityId")?;
 			let facts = state.month_facts.reader();
 			let tx = state.db.begin_serializable().await?;
@@ -135,23 +173,9 @@ async fn call(
 			let view = match method {
 				"spending" => plan::spending(&tx, id, args).await?,
 				"monthSummaries" => plan::summaries(&tx, &facts, id, args).await?,
-				"ageOfMoney" => plan::age(&tx, id, today(Some(&entity), now)?).await?,
-				_ => {
-					crypto::read(
-						&tx,
-						id,
-						args,
-						reporting(&tx, user, args).await?,
-						today(Some(&entity), now)?,
-						now,
-					)
-					.await?
-				}
+				_ => plan::age(&tx, id, today(Some(&entity), now)?).await?,
 			};
 			reads::finish(tx).await?;
-			if method == "cryptoBreakdown" && view["isComplete"] == false {
-				fx::enqueue(state, today(Some(&entity), now)?, now)
-			}
 			view
 		}
 		_ => return Ok(None),
