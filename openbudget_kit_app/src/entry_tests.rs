@@ -416,7 +416,13 @@ async fn a_reset_says_why_a_code_failed_then_signs_in_with_the_new_password() {
 
 			type_in(&mut tester, "New password", "a much longer passphrase");
 			tester.tap(&button("Change password")).unwrap();
-			api.next().await.reply(Value::Null);
+			api.next().await.reply(json!({"ok": false}));
+			wait_for(&mut tester, UNANSWERED).await;
+			assert!(!api.session.is_signed_in());
+			api.quiet().await;
+
+			tester.tap(&button("Change password")).unwrap();
+			api.next().await.reply(json!({"ok": true}));
 			api.expect(
 				"emailIdp/login",
 				None,
@@ -454,7 +460,7 @@ async fn a_changed_password_that_cannot_sign_in_says_so_and_offers_sign_in() {
 			wait_for_widget(&mut tester, &Finder::label("New password")).await;
 			type_in(&mut tester, "New password", "a much longer passphrase");
 			tester.tap(&button("Change password")).unwrap();
-			api.next().await.reply(Value::Null);
+			api.next().await.reply(json!({"ok": true}));
 			api.next().await.hang_up();
 			wait_for(
 				&mut tester,
