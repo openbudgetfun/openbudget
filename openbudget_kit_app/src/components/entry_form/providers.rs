@@ -22,7 +22,7 @@ struct Pending {
 }
 
 impl Pending {
-	async fn finish(self, session: &Session, query: &str) -> Result<AuthSuccess, Error> {
+	async fn finish(self, session: &Session, query: &str) -> Result<LoginStep, Error> {
 		session
 			.client()
 			.call(
@@ -202,6 +202,13 @@ impl Form {
 					return Ok(());
 				}
 				session.keep_signed_in.set(keep);
+				let credentials = match credentials {
+					LoginStep::SignedIn(login) => login,
+					LoginStep::Verify(step) => {
+						interaction.pending(step, None);
+						return Ok(());
+					}
+				};
 				if interaction
 					.save(credentials)
 					.await
@@ -438,6 +445,7 @@ mod tests {
 							&navigation,
 							RwSignal::new(None),
 							RwSignal::new(None),
+							Verification::new_for_test(),
 						),
 						options: RwSignal::new(vec!["apple".into()]),
 					});
@@ -585,7 +593,9 @@ mod tests {
 				assert_eq!(message(result.unwrap_err()), En.auth_provider_conflict());
 				assert!(!session.is_signed_in());
 			} else {
-				let login = result.unwrap();
+				let LoginStep::SignedIn(login) = result.unwrap() else {
+					panic!("expected a complete login");
+				};
 				assert_eq!(login.refresh_token.as_deref(), Some("refresh-token"));
 				session
 					.sign_in_persisted(login, session.generation())

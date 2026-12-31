@@ -15,6 +15,23 @@ fn release() {
 		.as_str()
 		.expect("leptoskit.toml [app].version");
 	println!("cargo::rustc-env=OPENBUDGET_VERSION={version}");
+	println!("cargo::rustc-check-cfg=cfg(native_passkeys)");
+	let native = &manifest["native"];
+	let android = std::env::var_os("CARGO_FEATURE_ANDROID").is_some();
+	let configured = if android {
+		native
+			.get("android_certificates")
+			.and_then(toml::Value::as_array)
+			.is_some_and(|list| !list.is_empty())
+	} else {
+		native
+			.get("apple_team_id")
+			.and_then(toml::Value::as_str)
+			.is_some_and(|id| !id.is_empty())
+	};
+	if configured {
+		println!("cargo::rustc-cfg=native_passkeys");
+	}
 	println!("cargo::rerun-if-changed=../docs/release-notes");
 	let notes = std::fs::read_to_string(format!("../docs/release-notes/{version}.json"))
 		.ok()

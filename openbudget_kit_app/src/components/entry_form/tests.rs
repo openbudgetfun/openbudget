@@ -342,3 +342,118 @@ async fn login_reply_cannot_overwrite_a_new_session_or_redirect_a_departed_scree
 		})
 		.await;
 }
+
+#[tokio::test]
+async fn pending_login_keeps_the_session_empty_until_a_valid_second_factor() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::signed_out().await;
+			let (mut ui, nav) = login(&api);
+			press(&mut ui, &button("Sign in")).await;
+			request(&mut api).await.reply(json!({"second_factor":{
+				"token":"pending-only", "factors":["passkey", "totp","recovery_code"],"expires_in":300
+			}}));
+			let label = Finder::label("Authenticator or recovery code");
+			wait_for_widget(&mut ui, &label).await;
+			assert!(ui.find_all(&button("Use a passkey")).is_empty());
+			assert!(ui.find_all(&Finder::label("Password")).is_empty());
+			assert!(!api.session.is_signed_in());
+			for code in ["123456", "ABCDE-FGHIJ"] {
+				ui.enter_text(&label, code).unwrap();
+				press(&mut ui, &button("Verify")).await;
+				let request = api
+					.expect(
+						"auth/challenge",
+						None,
+						json!({
+							"action":"complete","token":"pending-only","proof":{"kind":"code","code":code}
+						}),
+					)
+					.await;
+				if code == "123456" {
+					request.fail(400, json!({}));
+					wait_enabled(&mut ui, &button("Verify")).await;
+					assert!(!api.session.is_signed_in());
+					assert_eq!(nav.current(), Route::Login);
+				} else {
+					request.reply(auth("verified"));
+				}
+			}
+			timeout(WAIT, async {
+				while nav.current() != Route::Home {
+					tokio::task::yield_now().await;
+				}
+			})
+			.await
+			.unwrap();
+			assert!(api.session.is_account("test-user"));
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn an_expired_challenge_returns_to_login_without_the_old_password() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::signed_out().await;
+			let (mut ui, _) = login(&api);
+			press(&mut ui, &button("Sign in")).await;
+			request(&mut api).await.reply(json!({"second_factor":{
+				"token":"expired", "factors":["totp"],"expires_in":300
+			}}));
+			let label = Finder::label("Authenticator code");
+			wait_for_widget(&mut ui, &label).await;
+			ui.enter_text(&label, "123456").unwrap();
+			press(&mut ui, &button("Verify")).await;
+			api.next().await.fail(410, json!({}));
+			wait_for_widget(&mut ui, &Finder::label("Password")).await;
+			press(&mut ui, &button("Sign in")).await;
+			wait_for(&mut ui, "Enter your password.").await;
+			assert!(!api.session.is_signed_in());
+			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn reset_and_the_following_login_both_stop_at_a_pending_factor() {
+	LocalSet::new()
+		.run_until(async {
+			for deferred in [true, false] {
+				let mut api = Fixture::signed_out().await;
+				let (mut ui, _) = mount(api.session.clone(), crate::routes::ResetPassword);
+				ui.enter_text(&Finder::label("Email"), EMAIL).unwrap();
+				press(&mut ui, &button("Send a code")).await;
+				api.next().await.reply(json!("request"));
+				wait_for_widget(&mut ui, &Finder::label("Verification code")).await;
+				ui.enter_text(&Finder::label("Verification code"), "123456")
+					.unwrap();
+				press(&mut ui, &button("Continue")).await;
+				api.next().await.reply(json!("verified"));
+				wait_for_widget(&mut ui, &Finder::label("New password")).await;
+				ui.enter_text(&Finder::label("New password"), PASSWORD)
+					.unwrap();
+				press(&mut ui, &button("Change password")).await;
+				let reset = api
+					.expect(
+						"emailIdp/finishPasswordReset",
+						None,
+						json!({"finishPasswordResetToken":"verified","newPassword":PASSWORD}),
+					)
+					.await;
+				let challenge = json!({"second_factor":{
+					"token":"pending", "factors":["recovery_code"], "expires_in":300
+				}});
+				if deferred {
+					reset.reply(challenge);
+				} else {
+					reset.reply(json!({"ok":true}));
+					request(&mut api).await.reply(challenge);
+				}
+				wait_for_widget(&mut ui, &Finder::label("Recovery code")).await;
+				assert!(!api.session.is_signed_in());
+				api.quiet().await;
+			}
+		})
+		.await;
+}

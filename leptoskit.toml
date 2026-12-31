@@ -116,12 +116,13 @@ plugins = [
   "document-picker",
   "linking",
   "web-auth",
+  "passkeys",
   "web-browser",
   "secure-store",
   "store",
   "purchases",
 ]
-optional-plugins = ["gemma", "purchases"]
+optional-plugins = ["gemma", "purchases", "passkeys"]
 
 [native.plugin-options.http]
 origins = ["https://openbudget-ifiok.leptoskit.dev"]

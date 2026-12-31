@@ -216,6 +216,7 @@ async fn apple_post_and_google_get_create_bound_rotating_sessions_without_email_
 	assert_eq!(state.auth.providers().len(), 2);
 
 	let mut account = None;
+	let mut recovery = None::<String>;
 	for (provider, address, subject, status) in [
 		("google", WEB, "first", StatusCode::OK),
 		("google", MOBILE, "first", StatusCode::OK),
@@ -316,6 +317,24 @@ async fn apple_post_and_google_get_create_bound_rotating_sessions_without_email_
 			assert!(result.get("token").is_none());
 			continue;
 		}
+		let result = if provider == "google" && address == MOBILE {
+			assert!(result.get("token").is_none());
+			assert!(result.get("refreshToken").is_none());
+			let token = result["second_factor"]["token"].as_str().unwrap();
+			assert!(state.resolve_user_token(token).await.is_err());
+			post(
+				&state,
+				"/auth/challenge",
+				json!({
+					"action": "complete", "token": token,
+					"proof": {"kind": "code", "code": recovery.take().unwrap()}
+				}),
+				StatusCode::OK,
+			)
+			.await
+		} else {
+			result
+		};
 		let login: openbudget_api::AuthSuccess = serde_json::from_value(result).unwrap();
 		let id = state
 			.resolve_user_token(&login.token)
@@ -338,6 +357,15 @@ async fn apple_post_and_google_get_create_bound_rotating_sessions_without_email_
 		.await;
 		assert_eq!(next["authUserId"], id);
 		assert_ne!(next["refreshToken"], refresh);
+		if provider == "google" && address == WEB {
+			let token = leptoskit_auth::SessionToken::new(next["token"].as_str().unwrap());
+			let me = state.auth.resolve(&token).await.unwrap().unwrap();
+			let setup = state.auth.begin_totp(&me).await.unwrap();
+			let code = crate::api::auth::tests::verification::otp(&setup.secret, 0);
+			let info = request_info_from_headers(&HeaderMap::new());
+			let added = state.auth.confirm_totp(&me, &code, &info).await.unwrap();
+			recovery = added.recovery_codes.unwrap().codes.pop();
+		}
 	}
 }
 

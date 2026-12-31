@@ -41,6 +41,7 @@ use axum::extract::DefaultBodyLimit;
 use axum::extract::Path;
 use axum::extract::State;
 use axum::http::HeaderMap;
+use axum::http::Method;
 use axum::response::Response;
 use axum::routing::get;
 use axum::routing::post;
@@ -103,21 +104,47 @@ const RPC_ENDPOINTS: &[&str] = &[
 	"bankFeed",
 ];
 
-/// Builds the complete native LeptosKit API router (RPCs + signed blob storage
-/// + `leptoskit_auth` + `leptoskit_idp` OAuth 2.1 endpoints).
-/// The library's own account deletion URL is not served: people delete
-/// their account through `settings/deleteAccount`
-/// ([`lifecycle::handle_delete_account`]), which disconnects banks and sends
-/// the notice after the commit.
-const NOT_SERVED: &[&str] = &["/auth/account/delete"];
+// Account deletion goes through settings/deleteAccount to disconnect banks.
+// Only first-party session and password actions evict cached bearers and
+// revoke outside access. Keep alternate mutations and automatic enrollment off.
+const NOT_SERVED: &[&str] = &[
+	"/auth/account/delete",
+	"/auth/refresh",
+	"/auth/sign-out",
+	"/auth/sessions/revoke",
+	"/auth/sessions/revoke-others",
+	"/auth/sessions/revoke-all",
+	"/auth/password",
+	"/auth/password/reset",
+	"/auth/second-factor",
+	"/auth/passkey/second-factor",
+	"/auth/step-up",
+	"/auth/passkey/step-up",
+	"/auth/totp",
+	"/auth/totp/confirm",
+	"/auth/totp/disable",
+	"/auth/recovery-codes",
+	"/auth/passkey/register",
+	"/auth/passkeys/remove",
+	"/auth/passkeys/rename",
+	"/auth/passkey/upgrade",
+	"/auth/passkey/upgrade/options",
+];
 
 async fn not_served(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
-	if NOT_SERVED.contains(&request.uri().path()) {
+	let blocked = match request.uri().path() {
+		// Reading an offer is safe. Accepting it ends the absorbed account's sessions.
+		"/auth/merge" => !matches!(*request.method(), Method::GET | Method::HEAD),
+		path => NOT_SERVED.contains(&path),
+	};
+	if blocked {
 		return axum::response::IntoResponse::into_response(axum::http::StatusCode::NOT_FOUND);
 	}
 	next.run(request).await
 }
 
+/// Builds the native API router with first-party RPCs, signed blob storage,
+/// LeptosKit Auth and OAuth 2.1 endpoints.
 pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S> {
 	let auth_routes = state
 		.auth
@@ -134,6 +161,8 @@ pub fn router<S: Clone + Send + Sync + 'static>(state: BackendState) -> Router<S
 			.layer(DefaultBodyLimit::max(MAX_BLOB_BODY_BYTES)),
 	);
 	api_routes = api_routes
+		.route("/auth/challenge", post(auth::verification::challenge))
+		.route("/auth/verification", post(auth::verification::manage))
 		.route("/invoices/{file}", get(books::delivery::pdf))
 		.route("/invoices/logo/{token}", get(books::delivery::image));
 	api_routes = api_routes.route("/tax/export/{token}", get(tax::download));

@@ -433,6 +433,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
 	// starts only when its provider settings are present.
 	openbudget_kit_backend::background::spawn(&state);
 	let mut backend: Router = openbudget_kit_backend::api::router(state.clone())
+		.merge(leptoskit::server::app_associations(&state.native_apps))
 		.merge(reader.router())
 		.merge(mcp.router())
 		.merge(private_ai.router());

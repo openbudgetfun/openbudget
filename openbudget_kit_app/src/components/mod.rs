@@ -2,6 +2,7 @@
 
 pub(crate) mod account_deletion;
 pub(crate) mod account_register;
+pub(crate) mod account_security;
 pub(crate) mod access_tokens;
 pub(crate) mod amount_pad;
 mod assistant_document;
@@ -31,6 +32,7 @@ pub(crate) mod linked_documents;
 pub(crate) mod nest;
 pub(crate) mod notifications;
 pub(crate) mod number_field;
+pub(crate) mod passkeys;
 pub(crate) mod people;
 pub(crate) mod plans;
 pub(crate) mod private_mode;

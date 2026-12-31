@@ -19,7 +19,6 @@ use openbudget_mail::Message;
 use openbudget_mail::letters;
 use openbudget_mail::letters::CodeFor;
 use serde::Deserialize;
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::api::codec::ApiError;
@@ -31,18 +30,18 @@ use crate::mail::Mail;
 use crate::mail::valid_recipient;
 
 pub(crate) mod email_codes;
+mod reset;
+pub(super) mod verification;
 
 use email_codes::Checked;
+pub use openbudget_api::AuthSuccess as AuthSuccessWire;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthSuccessWire {
-	pub auth_strategy: String,
-	pub token: String,
-	pub token_expires_at: Option<String>,
-	pub refresh_token: Option<String>,
-	pub auth_user_id: String,
-	pub scope_names: Vec<String>,
+pub(super) fn password_options() -> leptoskit_auth::PasswordOptions {
+	leptoskit_auth::PasswordOptions {
+		min_length: 8,
+		breach_check: false,
+		confirm_new_devices: false,
+	}
 }
 
 pub fn request_info_from_headers(headers: &HeaderMap) -> RequestInfo {
@@ -105,10 +104,10 @@ pub async fn handle_login(
 			other => other.into(),
 		})?;
 
-	let SignInStep::SignedIn(sign_in) = step else {
-		return Err(ApiError::auth_required());
-	};
-	Ok(encode_response(fmt, &sign_in_to_wire(&state, *sign_in)))
+	Ok(match step {
+		SignInStep::SignedIn(login) => encode_response(fmt, &sign_in_to_wire(&state, *login)),
+		SignInStep::SecondFactor(step) => verification::pending(fmt, step),
+	})
 }
 
 #[derive(Deserialize)]
@@ -213,7 +212,9 @@ async fn has_account(state: &BackendState, email: &str) -> Result<bool, ApiError
 		.filter(|row| row.account_id.eq(account))
 		.count(&db)
 		.await?;
-	Ok(password > 0 || !state.auth.identities(account).await?.is_empty())
+	Ok(password > 0
+		|| !state.auth.identities(account).await?.is_empty()
+		|| state.auth.mfa_status(account).await?.enrolled())
 }
 
 /// The reason a refused password carries, so the app keeps its password
@@ -482,6 +483,9 @@ pub async fn handle_finish_password_reset(
 	let account_id =
 		leptoskit_auth::ensure_verified_email_account(&state.db.system("openbudget-auth"), &parsed_email)
 			.await?;
+	if state.auth.mfa_status(account_id).await?.enrolled() {
+		return Box::pin(reset::defer(&state, proof, &args.new_password, &info, fmt)).await;
+	}
 	let synthetic = SignedIn {
 		account: account_id,
 		session: Id::from_uuid(Uuid::nil()),
@@ -504,7 +508,7 @@ pub async fn handle_finish_password_reset(
 		}
 		Err(other) => return Err(other.into()),
 	}
-	let _ = state.auth.sign_out_everywhere(account_id, &info).await;
+	state.auth.sign_out_everywhere(account_id, &info).await?;
 	state.invalidate_user_sessions(account_id);
 	Box::pin(crate::api::agent_oauth::end_outside_access(&state, account_id, &info)).await?;
 	Ok(encode_response(fmt, &serde_json::json!({ "ok": true })))
@@ -525,15 +529,16 @@ pub async fn handle_refresh(
 	let args: RefreshArgs = decode_body(&headers, &body)?;
 	let info = request_info_from_headers(&headers);
 	let token = SessionToken::new(args.refresh_token);
-	let refreshed = state
-		.auth
-		.refresh(&token, &info)
-		.await
-		.map_err(|error| match error {
-			// Unknown, already traded, or its session ended.
-			AuthError::SignedOut => ApiError::refresh_token_expired(),
-			other => other.into(),
-		})?;
+	let started = leptoskit_db::now();
+	let refreshed = match state.auth.refresh(&token, &info).await {
+		Ok(refreshed) => refreshed,
+		Err(AuthError::SignedOut) => {
+			state.invalidate_reused_refresh(&token, started).await?;
+			return Err(ApiError::refresh_token_expired());
+		}
+		Err(other) => return Err(other.into()),
+	};
+	state.invalidate_user_sessions(refreshed.session.account_id);
 	Ok(encode_response(fmt, &sign_in_to_wire(&state, refreshed)))
 }
 
@@ -593,15 +598,18 @@ pub async fn handle_sign_out(
 	let fmt = WireFormat::negotiate(&headers);
 	let info = request_info_from_headers(&headers);
 	if let Some(raw) = BackendState::bearer_token(&headers) {
-		state.invalidate_session_token(raw);
 		let token = SessionToken::new(raw);
-		let _ = state.auth.sign_out(&token, &info).await;
+		state.auth.sign_out(&token, &info).await?;
+		// Block cache fills that raced the revocation transaction.
+		state.invalidate_session_token(raw);
 	}
 	Ok(encode_response(fmt, &serde_json::json!({ "ok": true })))
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+	mod refresh;
+	pub(in crate::api) mod verification;
 	use std::sync::Arc;
 	use std::sync::Mutex;
 

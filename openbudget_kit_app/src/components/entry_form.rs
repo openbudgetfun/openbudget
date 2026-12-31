@@ -16,6 +16,10 @@
 	)
 ))]
 mod providers;
+mod verification;
+use openbudget_api::verification::LoginStep;
+use openbudget_api::verification::ResetStep;
+use verification::Verification;
 #[cfg(test)]
 mod tests;
 
@@ -109,6 +113,8 @@ enum Failure {
 	/// Nothing came back, or nothing usable: what was typed may be fine.
 	Away(&'static str),
 }
+
+const RESET_UNCONFIRMED: &str = "OpenBudget could not confirm whether your password changed.";
 
 // Timeouts and disconnected clients do not prove refusal.
 fn definitely_refused(error: &Error) -> bool {
@@ -293,6 +299,7 @@ const CREATION_PAUSED: &str =
 
 #[derive(Clone)]
 struct Entry {
+	verification: Verification,
 	session: Session,
 	navigation: Navigation,
 	route: Route,
@@ -307,8 +314,10 @@ impl Entry {
 		navigation: &Navigation,
 		busy: Busy,
 		problem: RwSignal<Problem>,
+		verification: Verification,
 	) -> Self {
 		Self {
+			verification,
 			session: session.clone(),
 			navigation: navigation.clone(),
 			route: navigation.current(),
@@ -454,6 +463,7 @@ impl Drop for Interaction {
 /// What the sign-in form holds between renders.
 #[derive(Clone, Copy)]
 pub(crate) struct SignIn {
+	verification: Verification,
 	password: RwSignal<String>,
 	busy: Busy,
 	problem: RwSignal<Problem>,
@@ -464,6 +474,7 @@ impl SignIn {
 	pub(crate) fn remembered(key: &str) -> Self {
 		let key = (key, session::current().map(|session| session.generation()));
 		Self {
+			verification: Verification::remembered(&key),
 			password: remember_keyed(&(key, "password"), String::new),
 			busy: remember_keyed(&(key, "busy"), || None),
 			problem: remember_keyed(&(key, "problem"), || None),
@@ -511,7 +522,17 @@ pub(crate) fn sign_in_form(
 	state: SignIn,
 	after: After,
 ) -> Element {
-	let entry = Entry::new(session, navigation, state.busy, state.problem);
+	let entry = Entry::new(
+		session,
+		navigation,
+		state.busy,
+		state.problem,
+		state.verification,
+	);
+	if let Some(form) = entry.second_step(after.clone()) {
+		return form;
+	}
+	let passkey = entry.passkey_button(after.clone(), state.password);
 	let providers = matches!(after, After::Home)
 		.then(|| provider_buttons(&entry))
 		.flatten();
@@ -546,6 +567,7 @@ pub(crate) fn sign_in_form(
 				.then(|| Text("This session lasts until you close OpenBudget.").class("text-sm")),
 		)
 		.child(primary("Sign in", "Signing in…", busy, move || submit()))
+		.children(passkey)
 		.children(providers)
 }
 
@@ -581,7 +603,6 @@ fn sign_in(entry: &Entry, state: SignIn, after: After) {
 		return;
 	};
 	let session = entry.session.clone();
-	let navigation = entry.navigation.clone();
 	tasks::spawn(async move {
 		if !interaction.admit(false).await {
 			return;
@@ -594,7 +615,7 @@ fn sign_in(entry: &Entry, state: SignIn, after: After) {
 			interaction.finish();
 			return;
 		}
-		let result = session.client().sign_in(&email, &password).await;
+		let result = session.client().login_step(&email, &password).await;
 		if !interaction.received(&result) {
 			return;
 		}
@@ -605,7 +626,12 @@ fn sign_in(entry: &Entry, state: SignIn, after: After) {
 			return;
 		}
 		let credentials = match result {
-			Ok(credentials) => credentials,
+			Ok(LoginStep::SignedIn(credentials)) => credentials,
+			Ok(LoginStep::Verify(step)) => {
+				state.password.set(String::new());
+				interaction.pending(step, Some(email));
+				return;
+			}
 			Err(error) => {
 				let (part, message) = match failure(&error) {
 					Failure::Away(message) => (Part::Form, message.into()),
@@ -622,6 +648,22 @@ fn sign_in(entry: &Entry, state: SignIn, after: After) {
 				return;
 			}
 		};
+		interaction
+			.open(credentials, after, Some(email), Some((state.password, password)))
+			.await;
+	});
+}
+
+impl Interaction {
+	async fn open(
+		&mut self,
+		credentials: AuthSuccess,
+		after: After,
+		email: Option<String>,
+		password: Option<(RwSignal<String>, String)>,
+	) {
+		let session = self.entry.session.clone();
+		let navigation = self.entry.navigation.clone();
 		let destination = match &after {
 			After::Route { route, entity_id } => {
 				let entity = session
@@ -629,8 +671,13 @@ fn sign_in(entry: &Entry, state: SignIn, after: After) {
 					.entity(&credentials.token, entity_id)
 					.await
 					.ok();
-				if !interaction.current() || !unchanged() {
-					interaction.finish();
+				if !self.current()
+					|| password.as_ref().is_some_and(|(field, text)| {
+						field.try_get_untracked().as_ref() != Some(text)
+							|| Some(session.entry_email.get_untracked().trim()) != email.as_deref()
+					})
+				{
+					self.finish();
 					return;
 				}
 				entity.map(|entity| (route.clone(), entity))
@@ -638,20 +685,23 @@ fn sign_in(entry: &Entry, state: SignIn, after: After) {
 			_ => None,
 		};
 		let same_account = session.is_account(&credentials.auth_user_id);
-		state.password.set(String::new());
-		match interaction.save(credentials).await {
+		if let Some((field, _)) = password {
+			field.set(String::new());
+		}
+		match self.save(credentials).await {
 			Ok(true) => {}
-			Err(()) if interaction.current() => {
-				state.fields.report(
-					state.problem,
+			Err(()) if self.current() => {
+				self.entry.problem.set(Some((
 					Part::Form,
 					"OpenBudget could not save your session. Try again.".into(),
-				);
+				)));
 				return;
 			}
 			_ => return,
 		}
-		session.remember_email(&email);
+		if let Some(email) = email {
+			session.remember_email(&email);
+		}
 		match (after, destination) {
 			(After::Route { .. }, Some((route, entity))) => {
 				session.remember_entities([entity]);
@@ -663,7 +713,7 @@ fn sign_in(entry: &Entry, state: SignIn, after: After) {
 			(After::Stay, _) => navigation.replace(navigation.current()),
 			_ => navigation.replace(Home),
 		}
-	});
+	}
 }
 
 /// Which backend email-code flow an [`EmailCodeConfig`] drives.
@@ -702,8 +752,10 @@ pub(crate) enum EmailCodeStep {
 	Email,
 	Code,
 	Password,
-	/// The reset may have taken effect, or its code can no longer be used.
+	/// The reset may have taken effect, but the reply was lost.
 	Recover,
+	/// The server refused this attempt and the proof cannot be reused.
+	Restart,
 	/// The password changed, but signing in with it did not go through.
 	Changed,
 }
@@ -731,13 +783,14 @@ enum EmailCodeOutcome {
 	CodeSent(String),
 	Verified(String),
 	Registered(AuthSuccess),
-	PasswordChanged,
+	Reset(ResetStep),
 }
 
 /// Shared three-step `Email -> Code -> Password` flow used by account
 /// registration and password reset.
 #[derive(Clone, Copy)]
 pub(crate) struct EmailCodeFlow {
+	verification: Verification,
 	step: RwSignal<EmailCodeStep>,
 	code: RwSignal<String>,
 	password: RwSignal<String>,
@@ -753,6 +806,7 @@ pub(crate) struct EmailCodeFlow {
 impl EmailCodeFlow {
 	fn remembered(key: (&'static str, u64)) -> Self {
 		Self {
+			verification: Verification::remembered(&key),
 			step: remember_keyed(&(key, "step"), || EmailCodeStep::Email),
 			code: remember_keyed(&(key, "code"), String::new),
 			password: remember_keyed(&(key, "password"), String::new),
@@ -788,7 +842,10 @@ impl EmailCodeFlow {
 			return;
 		}
 		let step = if resend { EmailCodeStep::Email } else { shown };
-		if matches!(step, EmailCodeStep::Changed | EmailCodeStep::Recover) {
+		if matches!(
+			step,
+			EmailCodeStep::Changed | EmailCodeStep::Recover | EmailCodeStep::Restart
+		) {
 			return;
 		}
 		let session = entry.session.clone();
@@ -857,9 +914,9 @@ impl EmailCodeFlow {
 				}
 				(EmailCodeKind::ResetPassword, _) => {
 					client
-						.finish_password_reset(&token, &password)
+						.reset_step(&token, &password)
 						.await
-						.map(|()| EmailCodeOutcome::PasswordChanged)
+						.map(EmailCodeOutcome::Reset)
 				}
 			};
 			if !interaction.received(&result) {
@@ -888,9 +945,16 @@ impl EmailCodeFlow {
 					return;
 				}
 				Ok(EmailCodeOutcome::Registered(credentials)) => credentials,
-				Ok(EmailCodeOutcome::PasswordChanged) => {
+				Ok(EmailCodeOutcome::Reset(ResetStep::Verify(step))) => {
+					self.password.set(String::new());
+					self.token.set(String::new());
+					self.step.set(EmailCodeStep::Email);
+					interaction.challenge(step, Some(email), Some(self.step));
+					return;
+				}
+				Ok(EmailCodeOutcome::Reset(ResetStep::Changed)) => {
 					// Keep the same permit through the existing one-time sign-in.
-					let login = client.sign_in(&email, &password).await;
+					let login = client.login_step(&email, &password).await;
 					if !interaction.received(&login) {
 						return;
 					}
@@ -900,23 +964,39 @@ impl EmailCodeFlow {
 						self.step.set(EmailCodeStep::Changed);
 						return;
 					};
-					credentials
+					match credentials {
+						LoginStep::SignedIn(login) => login,
+						LoginStep::Verify(step) => {
+							self.password.set(String::new());
+							self.token.set(String::new());
+							self.step.set(EmailCodeStep::Changed);
+							interaction.pending(step, Some(email));
+							return;
+						}
+					}
 				}
 				Err(error) => {
 					let finishing_reset = config.kind == EmailCodeKind::ResetPassword
 						&& step == EmailCodeStep::Password;
 					let (part, message) = match failure(&error) {
-						_ if finishing_reset && !definitely_refused(&error) => (
-							Part::Form,
-							"OpenBudget could not confirm whether your password changed.".into(),
-						),
+						_ if finishing_reset && !definitely_refused(&error) => {
+							(Part::Form, RESET_UNCONFIRMED.into())
+						}
+						// Only a typed password-policy rejection gives back the proof.
+						_ if finishing_reset && !matches!(error, Error::Server { status: 400, .. }) => {
+							(config.refused)(step, None)
+						}
 						Failure::Away(message) => (Part::Form, message.into()),
 						Failure::Refused(exception) => (config.refused)(step, exception),
 					};
 					if finishing_reset && part == Part::Form {
 						self.password.set(String::new());
 						self.token.set(String::new());
-						self.step.set(EmailCodeStep::Recover);
+						self.step.set(if definitely_refused(&error) {
+							EmailCodeStep::Restart
+						} else {
+							EmailCodeStep::Recover
+						});
 					}
 					self.fields.report(self.problem, part, message);
 					return;
@@ -956,7 +1036,20 @@ impl EmailCodeFlow {
 		let busy = form.busy.get().is_some();
 		let problem = form.problem.get();
 		let email = session.entry_email.get();
-		let entry = Entry::new(&session, navigation, form.busy, form.problem);
+		let entry = Entry::new(
+			&session,
+			navigation,
+			form.busy,
+			form.problem,
+			form.verification,
+		);
+		if let Some(second) = entry.second_step(After::Home) {
+			return entry_page(
+				branded_title(None, config.title, "lg:text-[2.625rem]"),
+				second,
+				None,
+			);
+		}
 		let submit: Arc<dyn Fn() + Send + Sync> = {
 			let entry = entry.clone();
 			Arc::new(move || form.send(&entry, config, step, false))
@@ -966,7 +1059,7 @@ impl EmailCodeFlow {
 			EmailCodeStep::Email => (1, config.step_hints[0]),
 			EmailCodeStep::Code => (2, config.step_hints[1]),
 			EmailCodeStep::Password => (3, config.step_hints[2]),
-			EmailCodeStep::Recover => (3, "Sign in or get a new code"),
+			EmailCodeStep::Recover | EmailCodeStep::Restart => (3, "Sign in or get a new code"),
 			EmailCodeStep::Changed => (3, config.step_hints[3]),
 		};
 		let (back_label, back_route) = config.kind.back();
@@ -993,13 +1086,15 @@ impl EmailCodeFlow {
 		}
 
 		let main = match step {
-			EmailCodeStep::Recover => View()
+			EmailCodeStep::Recover | EmailCodeStep::Restart => View()
 				.class("gap-4")
 				.children(problem.clone().map(|(_, message)| error_text(message)))
 				.child(
-					Text(
-						"Try signing in with your new password first. If that does not work, send a new code.",
-					)
+					Text(if step == EmailCodeStep::Recover {
+						"Try signing in with your new password first. If that does not work, send a new code."
+					} else {
+						"Sign in with your current password or send a new code to start again."
+					})
 					.class("text-base"),
 				),
 			EmailCodeStep::Email => {
@@ -1066,7 +1161,7 @@ impl EmailCodeFlow {
 				}))
 		});
 		let to_login = navigation.clone();
-		if step == EmailCodeStep::Recover {
+		if matches!(step, EmailCodeStep::Recover | EmailCodeStep::Restart) {
 			let recovery = main
 				.child(SketchButton("Sign in").on_press(move || to_login.replace(Login)))
 				.children(again);

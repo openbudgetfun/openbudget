@@ -464,12 +464,33 @@ async fn submit_reset(api: &mut Fixture) -> (WidgetTester, crate::routes::Naviga
 async fn an_unconfirmed_reset_offers_sign_in_with_only_the_email() {
 	LocalSet::new()
 		.run_until(async {
-			for outcome in ["disconnected", "invalid", "timeout", "unavailable"] {
+			for outcome in [
+				"disconnected",
+				"invalid",
+				"null",
+				"array",
+				"incomplete challenge",
+				"ambiguous",
+				"timeout",
+				"unavailable",
+			] {
 				let mut api = Fixture::signed_out().await;
 				let (mut tester, navigation, finish) = submit_reset(&mut api).await;
 				match outcome {
 					"disconnected" => finish.hang_up(),
 					"invalid" => finish.reply(json!({"ok": false})),
+					"null" => finish.reply(Value::Null),
+					"array" => finish.reply(json!([true])),
+					"incomplete challenge" => {
+						finish.reply(json!({"second_factor":{
+							"factors":["totp"], "expires_in":300
+						}}))
+					}
+					"ambiguous" => {
+						finish.reply(
+							json!({"ok":true, "second_factor":reset_challenge()["second_factor"]}),
+						)
+					}
 					"timeout" => finish.fail(408, json!({})),
 					_ => finish.fail(503, json!({})),
 				}
@@ -504,13 +525,36 @@ async fn an_unconfirmed_reset_offers_sign_in_with_only_the_email() {
 async fn an_unusable_reset_token_offers_a_fresh_code_without_replaying_the_password() {
 	LocalSet::new()
 		.run_until(async {
-			for (reason, message) in [
-				("expired", "That code has expired or has already been used."),
-				("tooManyAttempts", "Too many tries with that code."),
+			for (status, body, message) in [
+				(
+					400,
+					reset_refused("expired"),
+					"That code has expired or has already been used.",
+				),
+				(
+					400,
+					reset_refused("tooManyAttempts"),
+					"Too many tries with that code.",
+				),
+				(
+					400,
+					json!({}),
+					"OpenBudget could not complete this password reset.",
+				),
+				(
+					403,
+					json!({}),
+					"OpenBudget could not complete this password reset.",
+				),
+				(
+					429,
+					json!({}),
+					"OpenBudget could not complete this password reset.",
+				),
 			] {
 				let mut api = Fixture::signed_out().await;
 				let (mut tester, _navigation, finish) = submit_reset(&mut api).await;
-				finish.fail(400, reset_refused(reason));
+				finish.fail(status, body);
 				wait_for_widget(&mut tester, &alert(message)).await;
 				tester.find(&button("Sign in")).unwrap();
 				absent(&tester, &button("Change password"));
@@ -534,6 +578,125 @@ async fn an_unusable_reset_token_offers_a_fresh_code_without_replaying_the_passw
 				assert!(!api.session.is_signed_in());
 				api.quiet().await;
 			}
+		})
+		.await;
+}
+
+fn reset_challenge() -> Value {
+	json!({"second_factor":{"token":"pending","factors":["totp"],"expires_in":300}})
+}
+
+async fn submit_second_step(api: &mut Fixture, tester: &mut WidgetTester, code: &str) -> Request {
+	wait_for_widget(tester, &Finder::label("Authenticator code")).await;
+	type_in(tester, "Authenticator code", code);
+	tester.tap(&button("Verify")).unwrap();
+	api.expect(
+		"auth/challenge",
+		None,
+		json!({"action":"complete","token":"pending","proof":{"kind":"code","code":code}}),
+	)
+	.await
+}
+
+#[tokio::test]
+async fn an_uncertain_or_expired_deferred_reset_discards_the_challenge_and_offers_recovery() {
+	LocalSet::new()
+		.run_until(async {
+			for outcome in [
+				"disconnected",
+				"malformed",
+				"empty token",
+				"unavailable",
+				"expired",
+			] {
+				let mut api = Fixture::signed_out().await;
+				let (mut tester, navigation, finish) = submit_reset(&mut api).await;
+				finish.reply(reset_challenge());
+				let complete = submit_second_step(&mut api, &mut tester, "123456").await;
+				match outcome {
+					"disconnected" => complete.hang_up(),
+					"malformed" => complete.reply(json!({"ok":true})),
+					"empty token" => complete.reply(auth("")),
+					"unavailable" => complete.fail(503, json!({})),
+					_ => complete.fail(410, json!({})),
+				}
+				let message = if outcome == "expired" {
+					"Verification expired. Start a new password reset."
+				} else {
+					"OpenBudget could not confirm whether your password changed."
+				};
+				wait_for_widget(&mut tester, &alert(message)).await;
+				absent(&tester, &Finder::label("Authenticator code"));
+				absent(&tester, &button("Verify"));
+				absent(&tester, &button("Change password"));
+				tester.find(&button("Sign in")).unwrap();
+				tester.find(&button("Send a new code")).unwrap();
+				assert!(!api.session.is_signed_in());
+				api.quiet().await;
+				if outcome == "expired" {
+					tester.tap(&button("Send a new code")).unwrap();
+					api.expect("emailIdp/startPasswordReset", None, json!({"email":EMAIL}))
+						.await
+						.reply(json!("fresh"));
+					wait_for_widget(&mut tester, &Finder::label("Verification code")).await;
+					assert_eq!(value(&tester, "Verification code").unwrap_or_default(), "");
+				} else {
+					tester.tap(&button("Sign in")).unwrap();
+					assert_eq!(navigation.current(), Login.into());
+					assert_eq!(value(&tester, "Password").unwrap_or_default(), "");
+				}
+				api.quiet().await;
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn a_wrong_code_can_retry_the_deferred_reset_without_sending_the_password_again() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::signed_out().await;
+			let (mut tester, _, finish) = submit_reset(&mut api).await;
+			finish.reply(reset_challenge());
+			submit_second_step(&mut api, &mut tester, "123456")
+				.await
+				.fail(400, json!({}));
+			wait_for_widget(
+				&mut tester,
+				&alert("That code didn’t work. Try a new or unused code."),
+			)
+			.await;
+			assert!(!api.session.is_signed_in());
+			submit_second_step(&mut api, &mut tester, "234567")
+				.await
+				.reply(auth("verified"));
+			wait_for_widget(&mut tester, &Finder::test_id("picker-pencil")).await;
+			api.wanted("entity/list").await.reply(json!([]));
+			assert!(api.session.is_signed_in());
+			api.quiet().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn expiry_during_login_after_a_confirmed_reset_keeps_the_confirmation() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::signed_out().await;
+			let (mut tester, _, finish) = submit_reset(&mut api).await;
+			finish.reply(json!({"ok":true}));
+			api.wanted("emailIdp/login").await.reply(reset_challenge());
+			submit_second_step(&mut api, &mut tester, "123456")
+				.await
+				.fail(410, json!({}));
+			wait_for(
+				&mut tester,
+				"Your password is changed. Sign in with it to open your budgets.",
+			)
+			.await;
+			absent(&tester, &button("Send a new code"));
+			assert!(!api.session.is_signed_in());
+			api.quiet().await;
 		})
 		.await;
 }

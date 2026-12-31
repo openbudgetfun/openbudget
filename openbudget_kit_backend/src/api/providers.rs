@@ -170,13 +170,15 @@ pub(super) async fn dispatch(
 				Ok(ProviderResult::SignedIn(login)) => {
 					Ok(encode_response(fmt, &sign_in_to_wire(state, *login)))
 				}
+				Ok(ProviderResult::SecondFactor(step)) => {
+					Ok(super::auth::verification::pending(fmt, step))
+				}
 				Ok(ProviderResult::Outcome(ProviderOutcome::EmailInUse)) => {
 					Err(ApiError {
 						status: StatusCode::CONFLICT,
 						..refused()
 					})
 				}
-				// In particular, a pending second factor is never a session.
 				_ => Err(refused()),
 			}
 		}

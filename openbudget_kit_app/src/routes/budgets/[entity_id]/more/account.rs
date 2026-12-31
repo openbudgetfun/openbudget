@@ -100,6 +100,11 @@ pub fn Page(route: &AccountSettings, navigation: &Navigation) -> Element {
 	// columns, the data card beside password and deletion.
 	let wide = navigation::full_sidebar_width();
 	let password = card(crate::theme::SKY, 71, password(navigation));
+	let security = card(
+		crate::theme::MINT,
+		74,
+		crate::components::account_security::panel(&session),
+	);
 	let data = card(
 		crate::theme::MINT,
 		72,
@@ -113,11 +118,12 @@ pub fn Page(route: &AccountSettings, navigation: &Navigation) -> Element {
 				View()
 					.class("min-w-0 flex-1 basis-0 gap-6")
 					.child(password)
+					.child(security)
 					.child(delete),
 			)
 			.child(View().class("min-w-0 flex-1 basis-0").child(data))
 	} else {
-		View().class("w-full gap-6").child(password).child(data).child(delete)
+		View().class("w-full gap-6").child(password).child(security).child(data).child(delete)
 	};
 	View().class("h-full w-full").child(
 		ScrollView().class("h-full w-full shrink-0").child(

@@ -433,6 +433,27 @@ async fn expired_access_sign_out_uses_the_latest_refresh_after_deleting_storage(
 }
 
 #[tokio::test]
+async fn offline_logout_reports_both_failed_cleanup_and_unconfirmed_revocation() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test();
+	let session = signed_in(&api, &store).await;
+	store.fail_next_delete();
+	let revoke = async {
+		let request = api.next().await;
+		assert_eq!(request.path, "auth/signOut");
+		assert!(!session.is_signed_in());
+		request.hang_up();
+	};
+	let (outcome, ()) = futures::join!(session.logout(), revoke);
+	assert!(outcome.is_err());
+	let notice = session.logout_notice().unwrap();
+	assert!(notice.contains("saved sign-in"));
+	assert!(notice.contains("server session"));
+	assert!(notice.contains("Account settings → Sign out other devices"));
+	api.quiet().await;
+}
+
+#[tokio::test]
 async fn failed_storage_delete_leaves_a_tombstone_until_next_launch() {
 	let mut api = Fixture::signed_out().await;
 	let store = Store::test();
@@ -450,11 +471,9 @@ async fn failed_storage_delete_leaves_a_tombstone_until_next_launch() {
 	request.reply(json!(null));
 
 	assert!(logout.await.unwrap().is_err());
-	assert!(
-		session
-			.logout_notice()
-			.is_some_and(|notice| notice.contains("saved sign-in"))
-	);
+	let notice = session.logout_notice().unwrap();
+	assert!(notice.contains("saved sign-in"));
+	assert!(!notice.contains("Sign out other devices"));
 	let restarted = guest(&api, &store);
 	restore(restarted.clone()).await.unwrap();
 	assert!(!restarted.is_signed_in());
@@ -688,4 +707,300 @@ async fn a_deleted_account_leaves_no_saved_sign_in_on_the_device() {
 			api.quiet().await;
 		})
 		.await;
+}
+
+#[tokio::test]
+async fn verification_rotates_the_current_binding_without_persisting_codes() {
+	use openbudget_api::verification::Change;
+	use openbudget_api::verification::Changed;
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::signed_out().await;
+			let store = Store::test();
+			let session = signed_in(&api, &store).await;
+			let generation = session.generation();
+			let before = store.read().await.unwrap().unwrap();
+			let task = {
+				let session = session.clone();
+				tokio::task::spawn_local(async move {
+					session
+						.verification(
+							generation,
+							Change::ConfirmTotp {
+								code: "123456".into(),
+							},
+						)
+						.await
+				})
+			};
+			let request = api
+				.expect(
+					"auth/verification",
+					Some(&test_secret(1, "access")),
+					json!({"action":"confirmTotp","code":"123456"}),
+				)
+				.await;
+			request.reply(
+				json!({"result":"rotated","login":login(2,"first"),"codes":{"codes":["TESTS-ONLY1"]}}),
+			);
+			assert!(matches!(
+				task.await.unwrap().unwrap(),
+				Changed::Rotated { codes: Some(_), .. }
+			));
+			let after = store.read().await.unwrap().unwrap();
+			assert_eq!(before.binding, after.binding);
+			assert_eq!(session.generation(), generation);
+			assert_eq!(after.refresh.unwrap().expose(), test_secret(2, "refresh"));
+			assert_eq!(
+				session.begin_request_for(generation).unwrap(),
+				test_secret(2, "access")
+			);
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn failed_verification_rotation_never_keeps_using_a_retired_session() {
+	use openbudget_api::verification::Change;
+	use openbudget_api::verification::Proof;
+	for other_account in [false, true] {
+		let mut api = Fixture::signed_out().await;
+		let store = Store::test();
+		let session = signed_in(&api, &store).await;
+		let generation = session.generation();
+		let verify = session.verification(
+			generation,
+			Change::StepUp {
+				proof: Proof::Code {
+					code: "123456".into(),
+				},
+			},
+		);
+		let response = async {
+			let request = api.next().await;
+			let account = if other_account {
+				"second"
+			} else {
+				store.fail_next_credential_write();
+				"first"
+			};
+			request.reply(json!({"result":"rotated","login":login(2,account),"codes":null}));
+			if !other_account {
+				expect_logout(&mut api, 2).await;
+			}
+		};
+		let (answer, ()) = futures::join!(verify, response);
+		assert!(answer.is_err());
+		assert!(!session.is_signed_in());
+		assert!(session.expired());
+		assert_eq!(
+			store
+				.read()
+				.await
+				.unwrap()
+				.unwrap()
+				.refresh
+				.unwrap()
+				.expose(),
+			test_secret(1, "refresh")
+		);
+	}
+}
+
+async fn expect_logout(api: &mut Fixture, index: u8) {
+	api.expect(
+		"auth/signOut",
+		Some(&test_secret(index, "access")),
+		json!({}),
+	)
+	.await
+	.reply(json!(null));
+}
+
+#[tokio::test]
+async fn logout_during_verification_revokes_the_late_rotation_without_restoring_it() {
+	use openbudget_api::verification::Change;
+
+	for store in [
+		Store::memory(),
+		Store::test_backend(true),
+		Store::test_web(),
+	] {
+		let mut api = Fixture::signed_out().await;
+		let session = signed_in(&api, &store).await;
+		let verify = session.verification(
+			session.generation(),
+			Change::ConfirmTotp {
+				code: "123456".into(),
+			},
+		);
+		let response = async {
+			let rotation = api.next().await;
+			assert_eq!(rotation.path, "auth/verification");
+			let (logout, ()) = futures::join!(session.logout(), expect_logout(&mut api, 1));
+			logout.unwrap();
+			assert!(!session.is_signed_in());
+			assert!(store.test_contents().is_none());
+			rotation.reply(json!({"result":"rotated","login":login(2,"first"),"codes":null}));
+			expect_logout(&mut api, 2).await;
+		};
+		let (answer, ()) = futures::join!(verify, response);
+		assert!(matches!(answer, Err(SessionError::Changed)));
+		assert!(!session.is_signed_in());
+		assert!(!session.expired());
+		assert!(store.test_contents().is_none());
+		assert_eq!(session.lock_state().active_requests, 0);
+	}
+}
+
+#[tokio::test]
+async fn verification_never_sends_a_change_for_a_superseded_saved_refresh() {
+	use openbudget_api::verification::Change;
+
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test_web();
+	let session = signed_in(&api, &store).await;
+	let mut record = store.read().await.unwrap().unwrap();
+	record.refresh = Some(Secret::new(test_secret(2, "refresh")));
+	store.write(&record).await.unwrap();
+	let result = session
+		.verification(session.generation(), Change::DisableTotp)
+		.await;
+	assert!(matches!(result, Err(SessionError::Changed)));
+	api.quiet().await;
+}
+
+#[tokio::test]
+async fn late_verification_leaves_a_replacement_login_intact_in_this_or_another_tab() {
+	use openbudget_api::verification::Change;
+
+	for same_tab in [false, true] {
+		let mut api = Fixture::signed_out().await;
+		let store = Store::test_web();
+		let session = signed_in(&api, &store).await;
+		let other = if same_tab {
+			session.clone()
+		} else {
+			guest(&api, &store)
+		};
+		let verify = session.verification(
+			session.generation(),
+			Change::ConfirmTotp {
+				code: "123456".into(),
+			},
+		);
+		let response = async {
+			let rotation = api.next().await;
+			assert_eq!(rotation.path, "auth/verification");
+			other
+				.sign_in_persisted(login(3, "second"), other.generation())
+				.await
+				.unwrap();
+			rotation.reply(json!({"result":"rotated","login":login(2,"first"),"codes":null}));
+			expect_logout(&mut api, 2).await;
+		};
+		let (answer, ()) = futures::join!(verify, response);
+		assert!(matches!(answer, Err(SessionError::Changed)));
+		assert_eq!(
+			other.begin_request_for(other.generation()).unwrap(),
+			test_secret(3, "access")
+		);
+		assert!(!other.expired());
+		let saved = store.read().await.unwrap().unwrap();
+		assert_eq!(Some(saved.binding), other.binding());
+		assert_eq!(saved.refresh.unwrap().expose(), test_secret(3, "refresh"));
+	}
+}
+
+#[tokio::test]
+async fn stale_tab_logout_uses_the_verified_tabs_refresh_even_before_local_expiry() {
+	use openbudget_api::verification::Change;
+	use openbudget_api::verification::Changed;
+
+	for offline in [false, true] {
+		let mut api = Fixture::signed_out().await;
+		let store = Store::test_web();
+		let verifying = signed_in(&api, &store).await;
+		let stale = guest(&api, &store);
+		stale.accept(login(1, "first").into(), verifying.saved_login());
+		let verify = verifying.verification(
+			verifying.generation(),
+			Change::ConfirmTotp {
+				code: "123456".into(),
+			},
+		);
+		let reply = async {
+			api.expect(
+				"auth/verification",
+				Some(&test_secret(1, "access")),
+				json!({"action":"confirmTotp","code":"123456"}),
+			)
+			.await
+			.reply(json!({"result":"rotated","login":login(2,"first"),"codes":null}));
+		};
+		let (result, ()) = futures::join!(verify, reply);
+		assert!(matches!(result, Ok(Changed::Rotated { .. })));
+		let record = store.read().await.unwrap().unwrap();
+		assert!(!stale.forget_other_login(Some(&record.binding)));
+		assert_eq!(
+			stale.begin_request_for(stale.generation()).unwrap(),
+			test_secret(1, "access")
+		);
+
+		let revoke = async {
+			let request = api.next().await;
+			check_refresh(&request, 2);
+			assert!(!stale.is_signed_in());
+			assert!(store.test_contents().is_none());
+			assert!(verifying.forget_other_login(None));
+			if offline {
+				request.hang_up();
+			} else {
+				// A later sign-in can finish before this network round trip.
+				stale
+					.sign_in_persisted(login(4, "second"), stale.generation())
+					.await
+					.unwrap();
+				request.reply(serde_json::to_value(login(3, "first")).unwrap());
+				expect_logout(&mut api, 3).await;
+			}
+		};
+		let (result, ()) = futures::join!(stale.logout(), revoke);
+		assert!(!verifying.is_signed_in());
+		if offline {
+			assert!(result.is_err());
+			let notice = stale.logout_notice().unwrap();
+			assert!(notice.contains("server session"));
+			assert!(notice.contains("Account settings → Sign out other devices"));
+			assert!(!stale.is_signed_in());
+			assert!(store.test_contents().is_none());
+		} else {
+			result.unwrap();
+			assert_eq!(stale.account_id().as_deref(), Some("second"));
+			assert!(stale.logout_notice().is_none());
+			let saved = store.read().await.unwrap().unwrap();
+			assert_eq!(saved.refresh.unwrap().expose(), test_secret(4, "refresh"));
+		}
+		api.quiet().await;
+	}
+}
+
+#[tokio::test]
+async fn stale_tab_logout_never_trades_or_clears_a_replacement_binding() {
+	let mut api = Fixture::signed_out().await;
+	let store = Store::test_web();
+	let stale = signed_in(&api, &store).await;
+	let other = guest(&api, &store);
+	other
+		.sign_in_persisted(login(2, "second"), other.generation())
+		.await
+		.unwrap();
+	let (result, ()) = futures::join!(stale.logout(), expect_logout(&mut api, 1));
+	result.unwrap();
+	assert!(!stale.is_signed_in());
+	assert_eq!(other.account_id().as_deref(), Some("second"));
+	let saved = store.read().await.unwrap().unwrap();
+	assert_eq!(Some(saved.binding), other.binding());
+	assert_eq!(saved.refresh.unwrap().expose(), test_secret(2, "refresh"));
+	api.quiet().await;
 }

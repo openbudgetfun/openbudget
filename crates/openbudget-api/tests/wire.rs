@@ -2583,6 +2583,9 @@ async fn password_reset_requires_an_affirmative_acknowledgement() {
 		"{}",
 		r#"{"ok":false}"#,
 		r#"{"ok":"true"}"#,
+		r#"{"ok":true,"second_factor":null}"#,
+		r#"{"ok":true,"second_factor":{"token":"pending","factors":["totp"],"expires_in":300}}"#,
+		r#"{"second_factor":{"token":"pending","factors":["totp"],"expires_in":300}}"#,
 		"[true]",
 		"true",
 		"",
@@ -2594,6 +2597,52 @@ async fn password_reset_requires_an_affirmative_acknowledgement() {
 			.await;
 		assert!(matches!(result, Err(Error::InvalidPayload)), "{reply:?}");
 		capture.await.unwrap();
+	}
+}
+
+#[tokio::test]
+async fn step_aware_password_reset_accepts_only_an_acknowledgement_or_a_usable_challenge() {
+	use openbudget_api::verification::ResetStep;
+
+	async fn reset(reply: Value) -> Result<ResetStep, Error> {
+		let (url, capture) = server_lkw(200, &reply).await;
+		let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+		let result = client.reset_step("verified", "example password").await;
+		capture.await.unwrap();
+		result
+	}
+
+	let challenge = json!({"token":"pending","factors":["totp","recovery_code"],"expires_in":300});
+	assert!(matches!(
+		reset(json!({"ok":true})).await,
+		Ok(ResetStep::Changed)
+	));
+	let Ok(ResetStep::Verify(pending)) = reset(json!({"second_factor":challenge})).await else {
+		panic!("expected a second step");
+	};
+	assert_eq!(pending.second_factor.token.as_deref(), Some("pending"));
+	assert_eq!(pending.second_factor.factors.len(), 2);
+
+	for reply in [
+		Value::Null,
+		json!([true]),
+		json!(true),
+		json!({}),
+		json!({"ok":false}),
+		json!({"ok":"true"}),
+		json!({"ok":true,"token":"unconfirmed"}),
+		json!({"ok":true,"second_factor":challenge}),
+		json!({"ok":false,"second_factor":challenge}),
+		json!([challenge]),
+		json!({"second_factor":[["totp"],300,"pending"]}),
+		json!({"second_factor":{"factors":["totp"],"expires_in":300}}),
+		json!({"second_factor":{"token":"  ","factors":["totp"],"expires_in":300}}),
+		json!({"second_factor":{"token":"pending","factors":[],"expires_in":300}}),
+		json!({"second_factor":{"token":"pending","factors":["unknown"],"expires_in":300}}),
+		json!({"second_factor":{"token":"pending","factors":["totp","totp"],"expires_in":300}}),
+		json!({"second_factor":{"token":"pending","factors":["totp"],"expires_in":0}}),
+	] {
+		assert!(matches!(reset(reply).await, Err(Error::InvalidPayload)));
 	}
 }
 

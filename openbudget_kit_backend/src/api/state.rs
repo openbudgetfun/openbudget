@@ -18,9 +18,12 @@ use hmac::Mac;
 use leptoskit_auth::Account as AuthAccount;
 use leptoskit_auth::Auth;
 use leptoskit_auth::Keys;
+use leptoskit_auth::MailError;
+use leptoskit_auth::MailFuture;
 use leptoskit_auth::Mailbox;
-use leptoskit_auth::PasswordOptions;
+use leptoskit_auth::Mailer;
 use leptoskit_auth::SessionToken;
+use leptoskit_config::NativeConfig;
 use leptoskit_idp::Idp;
 use openbudget_db::Account;
 use openbudget_db::Category;
@@ -43,7 +46,9 @@ use uuid::Uuid;
 
 use crate::InvoiceMail;
 use crate::api::codec::ApiError;
+use crate::mail::Mail;
 use crate::mail::Sender;
+use crate::mail::valid_recipient;
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -236,19 +241,73 @@ impl RoleLevel {
 	}
 }
 
+#[derive(Default)]
+struct SessionCache {
+	entries: HashMap<[u8; 32], (Id<AuthAccount>, Instant)>,
+	// A lookup already in flight at rotation must not put a retired token back.
+	last_eviction: Option<Instant>,
+}
+
+struct AuthMailer {
+	mailbox: Mailbox,
+	sender: Option<Arc<dyn Sender>>,
+}
+
+impl Mailer for AuthMailer {
+	fn send(&self, mail: leptoskit_auth::Mail) -> MailFuture<'_> {
+		// LeptosKit 0.5.2 gives the transport rendered mail without an event
+		// kind. Only its exact MFA notice subjects may leave the SDK mailbox.
+		// Registration and reset codes have their own delivery paths.
+		let Some(sender) = &self.sender else {
+			return self.mailbox.send(mail);
+		};
+		if !matches!(
+			mail.subject.as_str(),
+			"OpenBudget: Two-step verification is on"
+				| "OpenBudget: Two-step verification is off"
+				| "OpenBudget: Two-step verification was reset"
+				| "OpenBudget: A passkey was added"
+				| "OpenBudget: A passkey was saved"
+				| "OpenBudget: A passkey was removed"
+				| "OpenBudget: A recovery code was used"
+				| "OpenBudget: Sign-in is locked for a while"
+		) {
+			return self.mailbox.send(mail);
+		}
+		Box::pin(async move {
+			let failed = || MailError("Security notice delivery failed.".into());
+			if !valid_recipient(&mail.to) {
+				return Err(failed());
+			}
+			sender
+				.send(Mail {
+					to: mail.to,
+					reply_to: None,
+					subject: mail.subject,
+					text: mail.text,
+					html: mail.html.ok_or_else(failed)?,
+				})
+				.await
+				.map_err(|_| failed())
+		})
+	}
+}
+
 /// Core shared state for the native LeptosKit OpenBudget backend.
 #[derive(Clone)]
 pub struct BackendState {
 	pub db: Db,
 	pub auth: Auth,
 	pub(super) provider_package: &'static str,
+	/// The site and the relying party must trust the same signed native apps.
+	pub native_apps: Arc<NativeConfig>,
 	pub idp: Idp,
 	/// Apple's published keys, for its server-to-server notices.
 	pub apple_keys: Arc<dyn super::apple_notifications::AppleKeys>,
 	pub mailbox: Mailbox,
 	pub mail: Option<InvoiceMail>,
-	/// Configured real or injected sender for registration and password-reset
-	/// codes. Never set for `LogSender`.
+	/// Configured real or injected sender for authentication codes and MFA
+	/// notices. Never set for `LogSender`.
 	pub(crate) auth_mailer: Option<Arc<dyn Sender>>,
 	pub public_origin: String,
 	pub signing_key: Arc<[u8; 32]>,
@@ -259,7 +318,7 @@ pub struct BackendState {
 	/// Independent of code delivery so support requests cannot starve sign-in.
 	pub(crate) deletion_throttle: AuthSendThrottle,
 	/// Bounded short-TTL cache of verified session tokens (`sha256(token) -> (user_id, at)`).
-	session_cache: Arc<RwLock<HashMap<[u8; 32], (Id<AuthAccount>, Instant)>>>,
+	session_cache: Arc<RwLock<SessionCache>>,
 	/// Bounded short-TTL cache of verified entity memberships (`(user_id, entity_id) -> (Entity, role, at)`).
 	entity_cache: Arc<RwLock<HashMap<(Id<AuthAccount>, Id<Entity>), (Entity, String, Instant)>>>,
 	/// Each recently read budget's months, already added up.
@@ -273,6 +332,25 @@ pub struct BackendState {
 
 /// Reads one named server-held setting. Never logged, never sent to a client.
 type SecretLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+const ASSOCIATIONS: (&str, Option<&str>, &[&str]) =
+	include!(concat!(env!("OUT_DIR"), "/associations.rs"));
+
+fn native_associations(
+	origin: &str,
+	provider_package: &str,
+	(package, team, certificates): (&str, Option<&str>, &[&str]),
+) -> NativeConfig {
+	let mut native = NativeConfig {
+		package_id: package.to_owned(),
+		..NativeConfig::default()
+	};
+	if provider_package == package && origin.starts_with("https://") {
+		native.apple_team_id = team.map(str::to_owned);
+		native.android_certificates = certificates.iter().copied().map(str::to_owned).collect();
+	}
+	native
+}
 
 impl BackendState {
 	/// Builds a native LeptosKit backend wired to `db`, `public_origin`, and
@@ -304,10 +382,15 @@ impl BackendState {
 		key_arr.copy_from_slice(&digest);
 
 		let mailbox = Mailbox::new();
+		let auth_mailer = mail.as_ref().and_then(InvoiceMail::auth_sender);
 		let auth = Auth::builder(&db, Keys::single("openbudget", key_arr))
 			.origin(&origin)
 			.app_name("OpenBudget")
-			.mailer(mailbox.clone())
+			.automatic_passkeys(false)
+			.mailer(AuthMailer {
+				mailbox: mailbox.clone(),
+				sender: auth_mailer.clone(),
+			})
 			// On for `Auth::delete_own_account`, which `settings/deleteAccount`
 			// calls for its recent sign-in check. The library's own
 			// `/auth/account/delete` URL is not served (`api::router`): only
@@ -316,17 +399,17 @@ impl BackendState {
 			// OpenBudget's erasure in the same transaction.
 			.account_deletion(true)
 			.on_delete_account::<super::lifecycle::AccountErasure>()
-			.passwords(PasswordOptions {
-				min_length: 8,
-				breach_check: false,
-				confirm_new_devices: false,
-			});
+			.passwords(super::auth::password_options());
 		let (auth, provider_package) = super::providers::configure(auth, &origin, &lookup);
+		let native = native_associations(&origin, provider_package, ASSOCIATIONS);
 		let auth = auth
+			.native_apps(leptoskit_auth::NativeApps {
+				package_id: provider_package.into(),
+				apple_team_id: native.apple_team_id.clone(),
+				android_certificates: native.android_certificate_digests(),
+			})
 			.build()
 			.map_err(|e| format!("failed to initialize leptoskit_auth: {e}"))?;
-
-		let auth_mailer = mail.as_ref().and_then(InvoiceMail::auth_sender);
 
 		let idp = super::agent_oauth::configure(Idp::builder(&db, &auth).issuer(&origin), &lookup)?
 			.build()
@@ -336,6 +419,7 @@ impl BackendState {
 			db,
 			auth,
 			provider_package,
+			native_apps: Arc::new(native),
 			idp,
 			apple_keys: Arc::new(super::apple_notifications::FetchAppleKeys::default()),
 			mailbox,
@@ -346,7 +430,7 @@ impl BackendState {
 			fx_cache: Arc::new(RwLock::new(HashMap::new())),
 			auth_send_throttle: AuthSendThrottle::default(),
 			deletion_throttle: AuthSendThrottle::default(),
-			session_cache: Arc::new(RwLock::new(HashMap::new())),
+			session_cache: Arc::default(),
 			entity_cache: Arc::new(RwLock::new(HashMap::new())),
 			month_facts: super::budget::KeptFacts::default(),
 			kept_answers: super::reads::KeptAnswers::default(),
@@ -393,7 +477,7 @@ impl BackendState {
 		let now = Instant::now();
 		if CACHED_READ.try_with(|()| ()).is_ok()
 			&& let Ok(cache) = self.session_cache.read()
-			&& let Some(&(account_id, cached_at)) = cache.get(&key)
+			&& let Some(&(account_id, cached_at)) = cache.entries.get(&key)
 			&& now.duration_since(cached_at) < AUTH_CACHE_TTL
 		{
 			return Ok(account_id);
@@ -406,7 +490,10 @@ impl BackendState {
 			.await?
 			.ok_or_else(ApiError::auth_required)?;
 
-		if let Ok(mut cache) = self.session_cache.write() {
+		if let Ok(mut cache) = self.session_cache.write()
+			&& cache.last_eviction.is_none_or(|at| at < now)
+		{
+			let cache = &mut cache.entries;
 			if cache.len() >= AUTH_CACHE_MAX && !cache.contains_key(&key) {
 				cache.retain(|_, (_, at)| now.duration_since(*at) < AUTH_CACHE_TTL);
 				if cache.len() >= AUTH_CACHE_MAX {
@@ -421,15 +508,40 @@ impl BackendState {
 	/// Immediately evicts a single raw session token from the auth cache.
 	pub fn invalidate_session_token(&self, raw: &str) {
 		let key: [u8; 32] = Sha256::digest(raw.as_bytes()).into();
+		self.invalidate_session_hash(&key);
+	}
+
+	/// LeptosKit commits a reuse revocation before reporting SignedOut. Match
+	/// its indexed SHA-256 digest and revocation time so unknown tokens and
+	/// subsequent replays cannot flush unrelated reads or block cache fills.
+	pub(super) async fn invalidate_reused_refresh(
+		&self,
+		token: &SessionToken,
+		started: leptoskit_db::Timestamp,
+	) -> Result<(), ApiError> {
+		let digest = Sha256::digest(token.expose().as_bytes()).to_vec();
+		if let Some(session) = leptoskit_auth::Session::query()
+			.filter(|s| s.previous_refresh_hash.eq(digest) & s.revoked_at.gte(started))
+			.first(&self.db.system("openbudget-auth"))
+			.await?
+		{
+			self.invalidate_session_hash(&session.token_hash);
+		}
+		Ok(())
+	}
+
+	fn invalidate_session_hash(&self, key: &[u8]) {
 		if let Ok(mut cache) = self.session_cache.write() {
-			cache.remove(&key);
+			cache.last_eviction = Some(Instant::now());
+			cache.entries.remove(key);
 		}
 	}
 
 	/// Immediately evicts all cached session tokens belonging to `user_id`.
 	pub fn invalidate_user_sessions(&self, user_id: Id<AuthAccount>) {
 		if let Ok(mut cache) = self.session_cache.write() {
-			cache.retain(|_, (uid, _)| *uid != user_id);
+			cache.last_eviction = Some(Instant::now());
+			cache.entries.retain(|_, (uid, _)| *uid != user_id);
 		}
 	}
 
@@ -661,6 +773,102 @@ pub fn parse_id<T>(raw: &str, field: &str) -> Result<Id<T>, ApiError> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn auth_native_associations_match_the_validated_manifest() {
+		let expected = leptoskit_config::LeptoskitConfig::from_toml(
+			include_str!("../../../leptoskit.toml"),
+			std::path::Path::new("."),
+		)
+		.unwrap()
+		.native;
+		let actual =
+			native_associations("https://example.test", &expected.package_id, ASSOCIATIONS);
+		assert_eq!(actual.package_id, expected.package_id);
+		assert_eq!(actual.apple_team_id, expected.apple_team_id);
+		assert_eq!(actual.android_certificates, expected.android_certificates);
+		assert!(actual.plugin_options.is_empty());
+	}
+
+	#[test]
+	fn auth_native_associations_require_https_and_the_configured_package() {
+		let fingerprint = "ab".repeat(32);
+		let certificates = [fingerprint.as_str()];
+		let apps = ("test.app", Some("ABCDE12345"), certificates.as_slice());
+		let trusted = native_associations("https://example.test", "test.app", apps);
+		assert_eq!(trusted.apple_team_id.as_deref(), Some("ABCDE12345"));
+		assert_eq!(trusted.android_certificate_digests(), [[0xab; 32]]);
+		for (origin, package) in [
+			("http://example.test", "test.app"),
+			("https://example.test", "test.app.debug"),
+		] {
+			let untrusted = native_associations(origin, package, apps);
+			assert!(untrusted.apple_team_id.is_none());
+			assert!(untrusted.android_certificates.is_empty());
+		}
+	}
+
+	#[tokio::test]
+	async fn auth_mailer_forwards_passkey_notices_and_keeps_sdk_codes_local() {
+		use leptoskit_auth::DefaultEmailRenderer;
+		use leptoskit_auth::EmailRenderer;
+		use leptoskit_auth::SecurityNoticeEmail;
+		use leptoskit_auth::SignInCodeEmail;
+
+		let outbox = Arc::new(crate::mail::Outbox::default());
+		let mailer = AuthMailer {
+			mailbox: Mailbox::new(),
+			sender: Some(outbox.clone()),
+		};
+		let recipient = "key@example.test";
+		for title in ["A passkey was added", "A passkey was removed"] {
+			let notice = DefaultEmailRenderer.security_notice(&SecurityNoticeEmail {
+				app_name: "OpenBudget",
+				origin: None,
+				recipient,
+				title,
+				message: "Your passkeys changed.",
+			});
+			mailer
+				.send(leptoskit_auth::Mail::html(
+					recipient,
+					notice.subject,
+					notice.text,
+					notice.html.unwrap(),
+				))
+				.await
+				.unwrap();
+		}
+		let code = DefaultEmailRenderer.sign_in_code(&SignInCodeEmail {
+			app_name: "OpenBudget",
+			origin: None,
+			recipient,
+			code: "TESTONLY",
+			expires_minutes: 5,
+		});
+		mailer
+			.send(leptoskit_auth::Mail::html(
+				recipient,
+				code.subject,
+				code.text,
+				code.html.unwrap(),
+			))
+			.await
+			.unwrap();
+		let sent = outbox.messages();
+		assert_eq!(sent.len(), 2);
+		assert!(sent[0].subject == "OpenBudget: A passkey was added");
+		assert!(sent[1].subject == "OpenBudget: A passkey was removed");
+		assert_eq!(mailer.mailbox.messages().len(), 1);
+		assert!(
+			mailer
+				.mailbox
+				.latest_to(recipient)
+				.unwrap()
+				.text
+				.contains("TESTONLY")
+		);
+	}
 
 	/// The earlier server's `EntityRoles.grants` table, row by row.
 	#[test]

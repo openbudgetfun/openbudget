@@ -1113,3 +1113,145 @@ async fn each_sign_in_carries_the_servers_setting() {
 	api.session.sign_in(credentials("test-token"));
 	assert!(!api.session.self_serve_deletion());
 }
+
+#[tokio::test]
+async fn account_verification_is_opt_in_and_requires_confirmation_to_remove_a_method() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = self_serve_fixture().await;
+			let (mut ui, _) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut ui, "Two-step verification").await;
+			api.only_shell().await;
+			press(&mut ui, &button("Manage verification")).await;
+			api.account_call("auth/verification", json!({"action":"status"}))
+				.await
+				.reply(json!({
+					"result":"status","fresh":true, "passkeys":[],
+					"status":{"totp":true,"recovery_codes":7,"passkeys":0}
+				}));
+			wait_for(&mut ui, "Remove authenticator app").await;
+			absent(&ui, &button("Add a passkey"));
+			press(&mut ui, &button("Remove authenticator app")).await;
+			wait_for(&mut ui, "Remove authenticator").await;
+			api.only_shell().await;
+			press(&mut ui, &button("Close verification")).await;
+			wait_for(&mut ui, "Manage verification").await;
+			api.only_shell().await;
+		})
+		.await;
+}
+
+const OTHER_DEVICES: &str = "Sign out other devices";
+const END_OTHERS: &str = "End other sessions";
+const END_WARNING: &str =
+	"This will end every other session on your account. You’ll stay signed in here.";
+
+async fn confirm_other_devices(ui: &mut WidgetTester, api: &mut Fixture) -> Request {
+	press(ui, &button(OTHER_DEVICES)).await;
+	wait_for(ui, END_WARNING).await;
+	press(ui, &button(END_OTHERS)).await;
+	let request = api.account_call("auth/signOutOthers", json!({})).await;
+	wait_for(ui, "Signing out other devices…").await;
+	absent(ui, &button(END_OTHERS));
+	absent(ui, &button(OTHER_DEVICES));
+	request
+}
+
+#[tokio::test]
+async fn sign_out_other_devices_requires_confirmation_and_keeps_the_current_session() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let generation = api.session.generation();
+			let (mut ui, navigation) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut ui, OTHER_DEVICES).await;
+			api.only_shell().await;
+			press(&mut ui, &button(OTHER_DEVICES)).await;
+			wait_for(&mut ui, END_WARNING).await;
+			press(&mut ui, &button("Cancel sign-out")).await;
+			wait_for(&mut ui, OTHER_DEVICES).await;
+			absent(&ui, &button(END_OTHERS));
+			api.only_shell().await;
+
+			for (count, message) in [
+				(2, "Ended 2 other sessions. You’re still signed in here."),
+				(1, "Ended 1 other session. You’re still signed in here."),
+				(0, "There were no other sessions to end."),
+			] {
+				confirm_other_devices(&mut ui, &mut api)
+					.await
+					.reply(json!({"ended":count}));
+				wait_for(&mut ui, message).await;
+				assert_eq!(navigation.current(), AccountSettings::new("home").into());
+				assert!(api.session.is_signed_in());
+				assert_eq!(api.session.generation(), generation);
+				api.only_shell().await;
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn sign_out_other_devices_handles_failure_and_ignores_a_late_reply_after_account_switch() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let (mut ui, _) = open(&api, AccountSettings::new("home")).await;
+			wait_for(&mut ui, OTHER_DEVICES).await;
+			confirm_other_devices(&mut ui, &mut api).await.hang_up();
+			let failure =
+				"Couldn’t confirm sign-out on other devices. Check your connection and try again.";
+			wait_for(&mut ui, failure).await;
+			assert!(api.session.is_signed_in());
+			api.only_shell().await;
+			confirm_other_devices(&mut ui, &mut api)
+				.await
+				.fail(401, json!({"message":SERVER_WORDS}));
+			wait_for(&mut ui, "Sign in again to end other sessions.").await;
+			absent(&ui, &Finder::text(SERVER_WORDS));
+			api.only_shell().await;
+			let pending = confirm_other_devices(&mut ui, &mut api).await;
+			let mut replacement = credentials("replacement");
+			replacement.auth_user_id = "another-user".into();
+			api.session.sign_in(replacement);
+			ui.pump();
+			pending.reply(json!({"ended":1}));
+			tokio::time::timeout(WAIT, async {
+				while api.session.quiescent_requests().is_none() {
+					tokio::task::yield_now().await;
+				}
+			})
+			.await
+			.unwrap();
+			wait_for(&mut ui, OTHER_DEVICES).await;
+			assert_eq!(api.session.account_id().as_deref(), Some("another-user"));
+			absent(
+				&ui,
+				&Finder::text("Ended 1 other session. You’re still signed in here."),
+			);
+			absent(&ui, &Finder::text(failure));
+			api.only_shell().await;
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn offline_logout_points_to_sign_out_other_devices_without_issuing_it() {
+	LocalSet::new()
+		.run_until(async {
+			let mut api = Fixture::new().await;
+			let mut login = credentials("test-token");
+			login.token_expires_at = Some((chrono::Utc::now() + chrono::TimeDelta::minutes(5)).to_rfc3339());
+			api.session.sign_in(login);
+			let (mut ui, navigation) = open_more(&api).await;
+			api.only_shell().await;
+			press(&mut ui, &button("Sign out")).await;
+			let request = api.account_call("auth/signOut", json!({})).await;
+			assert_eq!(navigation.current(), Route::Login);
+			assert!(!api.session.is_signed_in());
+			request.hang_up();
+			wait_for(&mut ui, "Signed out here. OpenBudget could not confirm the server session ended. When you’re online, sign in and choose Account settings → Sign out other devices.").await;
+			api.only_shell().await;
+		})
+		.await;
+}

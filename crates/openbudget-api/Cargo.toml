@@ -10,6 +10,7 @@ browser = ["leptoskit_plugin_http/browser"]
 leptoskit-guest = ["leptoskit_plugin_http/guest"]
 
 [dependencies]
+leptoskit_auth = { workspace = true }
 leptoskit_wire = { workspace = true, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

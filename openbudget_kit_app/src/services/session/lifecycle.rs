@@ -379,7 +379,7 @@ impl Session {
 		let notice = match (cleared.is_err(), revoked.is_err()) {
 			(true, true) => {
 				Some(
-					"Signed out here. OpenBudget could not clear the saved sign-in or end the server session. Sign in and sign out again when you’re online.",
+					"Signed out here. OpenBudget could not clear the saved sign-in or confirm the server session ended. When you’re online, sign in and choose Account settings → Sign out other devices.",
 				)
 			}
 			(true, false) => {
@@ -389,7 +389,7 @@ impl Session {
 			}
 			(false, true) => {
 				Some(
-					"Signed out here. OpenBudget could not confirm the server session ended. Sign in and sign out again when you’re online.",
+					"Signed out here. OpenBudget could not confirm the server session ended. When you’re online, sign in and choose Account settings → Sign out other devices.",
 				)
 			}
 			(false, false) => None,
@@ -402,7 +402,11 @@ impl Session {
 
 	async fn revoke(&self, credentials: Credentials, refresh: Option<Secret>) -> Result<(), Error> {
 		let now = now_ms();
-		let usable = now > 0
+		// Another tab can rotate both tokens without changing the binding.
+		// Signing out its predecessor succeeds even though it ends nothing.
+		let same_pair = refresh.is_none() || refresh == credentials.refresh;
+		let usable = same_pair
+			&& now > 0
 			&& credentials
 				.expires_at
 				.is_some_and(|expiry| expiry > now.saturating_add(30_000));
@@ -655,6 +659,13 @@ impl SavedLogin {
 			.filter(|record| record.binding == self.id))
 	}
 
+	async fn matching_record(&self, credentials: &Credentials) -> Result<Record, SessionError> {
+		self.current()
+			.await?
+			.filter(|record| record.refresh == credentials.refresh)
+			.ok_or(SessionError::Changed)
+	}
+
 	async fn remove(&self) -> Result<(), StoreError> {
 		self.take_for_logout().await.1
 	}
@@ -769,5 +780,111 @@ impl Session {
 				}
 			})
 			.await;
+	}
+}
+
+impl Session {
+	/// Serialize security changes with refresh, including across browser tabs.
+	/// Elevation replaces both credentials in the existing binding. Keeping
+	/// its generation preserves the mounted view that receives backup codes.
+	pub(crate) async fn verification(
+		&self,
+		generation: u64,
+		action: openbudget_api::verification::Change,
+	) -> Result<openbudget_api::verification::Changed, SessionError> {
+		use openbudget_api::verification::Change;
+		use openbudget_api::verification::Changed;
+
+		self.ensure_current(generation)?;
+		if matches!(action, Change::Status) {
+			return self
+				.request(|client, token| {
+					async move { client.verification(&token, &Change::Status).await }
+				})
+				.await;
+		}
+		let _guard = self.refresh.lock().await;
+		let (old, binding) = self.authenticated(generation)?;
+		let store = binding
+			.as_ref()
+			.map_or_else(|| self.store.clone(), |login| login.store.clone());
+		let session = self.clone();
+		store
+			.exclusive(async move {
+				let _active = session.track_request();
+				if let Some(saved) = &binding {
+					saved.matching_record(&old).await?;
+				}
+				session.ensure_current(generation)?;
+				// request_once discards late responses. A rotation must first
+				// revoke the new bearer if this login can no longer accept it.
+				let reply = session
+					.client
+					.verification(old.token.expose(), &action)
+					.await;
+				let Ok(Changed::Rotated { login, .. }) = &reply else {
+					if let Some(saved) = &binding {
+						saved.matching_record(&old).await?;
+					}
+					session.finish_request(generation)?;
+					return reply.map_err(Into::into);
+				};
+				if login.auth_user_id != old.auth_user_id {
+					session.expire(generation);
+					return Err(SessionError::Changed);
+				}
+				if let Err(error) = session
+					.install_verification(
+						generation,
+						old,
+						binding,
+						Credentials::from(login.clone()),
+					)
+					.await
+				{
+					session.expire(generation);
+					// Never use Session::logout here. A different login may
+					// already own both the app and the saved record.
+					let _ = session.client.logout(&login.token).await;
+					return Err(error);
+				}
+				reply.map_err(Into::into)
+			})
+			.await?
+	}
+
+	async fn install_verification(
+		&self,
+		generation: u64,
+		old: Credentials,
+		binding: Option<SavedLogin>,
+		next: Credentials,
+	) -> Result<(), SessionError> {
+		if next.refresh.is_none() {
+			return Err(SessionError::Changed);
+		}
+		if let Some(saved) = binding {
+			let write = next.clone();
+			let current = self.clone();
+			saved
+				.store
+				.clone()
+				.mutate(async move {
+					let record = saved.matching_record(&old).await?;
+					current.ensure_current(generation)?;
+					let rotated = write
+						.record(&saved, record.signed_in_at)
+						.ok_or(SessionError::Changed)?;
+					saved.store.write(&rotated).await?;
+					Ok::<_, SessionError>(())
+				})
+				.await??;
+		}
+		let mut state = self.lock_state();
+		if state.generation != generation || state.credentials.is_none() {
+			return Err(SessionError::Changed);
+		}
+		state.credentials = Some(next);
+		Ok(())
 	}
 }

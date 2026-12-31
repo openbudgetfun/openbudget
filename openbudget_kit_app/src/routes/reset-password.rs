@@ -58,14 +58,10 @@ fn refused(step: EmailCodeStep, exception: Option<ServerException>) -> (Part, St
 					.into(),
 			)
 		}
-		(EmailCodeStep::Password, _) => {
-			(
-				Part::Password,
-				"That password was not accepted. Try a longer one, or send a new code if it \
-				 keeps failing."
-					.into(),
-			)
-		}
+		(EmailCodeStep::Password, _) => (
+			Part::Form,
+			"OpenBudget could not complete this password reset.".into(),
+		),
 		_ => {
 			(
 				Part::Code,
