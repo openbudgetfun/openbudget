@@ -31,6 +31,13 @@ fn refused(step: EmailCodeStep, exception: Option<ServerException>) -> (Part, St
 				"Could not start a reset for that email. Check it, or create an account.".into(),
 			)
 		}
+		(EmailCodeStep::Password, Some(PasswordResetReason::Expired)) => (
+			Part::Form,
+			"That code has expired or has already been used.".into(),
+		),
+		(EmailCodeStep::Password, Some(PasswordResetReason::TooManyAttempts)) => {
+			(Part::Form, "Too many tries with that code.".into())
+		}
 		(_, Some(PasswordResetReason::Expired)) => {
 			(
 				Part::Code,

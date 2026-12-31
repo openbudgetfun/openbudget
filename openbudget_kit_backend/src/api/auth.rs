@@ -970,6 +970,73 @@ mod tests {
 	}
 
 	#[tokio::test]
+	async fn password_reset_keeps_the_same_account_for_first_and_replacement_passwords() {
+		use openbudget_api::{Client, Environment, Error, PasswordResetReason, ServerException};
+
+		let outbox = Arc::new(Outbox::default());
+		let state = state_with_sender(outbox.clone()).await;
+		let verified = leptoskit_auth::ensure_verified_email_account(
+			&state.db.system("openbudget-auth"),
+			&leptoskit_db::Email::parse("first@example.test").unwrap(),
+		)
+		.await
+		.unwrap();
+		let registered = register_email_password(
+			&state,
+			"replace@example.test",
+			"OldPassword123!",
+			&request_info_from_headers(&HeaderMap::new()),
+		)
+		.await
+		.unwrap();
+
+		let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+		let origin = format!("http://{}", listener.local_addr().unwrap());
+		let app = crate::api::router::<()>(state.clone());
+		let server = tokio::spawn(async move {
+			axum::serve(listener, app).await.unwrap();
+		});
+		let client = Client::new(Environment::Dev, Some(&origin)).unwrap();
+		for (email, account) in [
+			("first@example.test", verified.to_string()),
+			("replace@example.test", registered.auth_user_id),
+		] {
+			let request = client.start_password_reset(email).await.unwrap();
+			let code = code_from_mail(outbox.messages().last().unwrap());
+			let token = client
+				.verify_password_reset_code(&request, &code)
+				.await
+				.unwrap();
+			assert!(matches!(
+				client.finish_password_reset(&token, "abc").await,
+				Err(Error::Server {
+					status: 400,
+					exception: Some(ServerException::PasswordReset(
+						PasswordResetReason::PolicyViolation
+					)),
+				})
+			));
+			let password = "NewPassword456!";
+			client
+				.finish_password_reset(&token, password)
+				.await
+				.unwrap();
+			let login = client.sign_in(email, password).await.unwrap();
+			assert_eq!(login.auth_user_id, account);
+			let user = state.resolve_user_token(&login.token).await.unwrap();
+			assert_eq!(user.to_string(), account);
+			assert!(matches!(
+				client.finish_password_reset(&token, password).await,
+				Err(Error::Server {
+					status: 400,
+					exception: Some(ServerException::PasswordReset(PasswordResetReason::Expired)),
+				})
+			));
+		}
+		server.abort();
+	}
+
+	#[tokio::test]
 	async fn password_reset_sends_code_through_injected_outbox() {
 		let outbox = Arc::new(Outbox::default());
 		let state = state_with_sender(outbox.clone()).await;
