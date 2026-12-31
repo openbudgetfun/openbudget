@@ -22,8 +22,7 @@ pub(crate) struct Preferences {
 	pub contrast: bool,
 	pub bars: bool,
 	date: usize,
-	seen: bool,
-	prompt: bool,
+	unread_notes: bool,
 	failed: bool,
 }
 
@@ -66,8 +65,7 @@ impl Preferences {
 				.as_u64()
 				.filter(|n| *n <= 3)
 				.unwrap_or_default() as usize,
-			seen: seen == Some(release()) || seen.is_none(),
-			prompt: seen.is_some_and(|v| v != release()),
+			unread_notes: seen.is_some_and(|v| v != release()) && notes::current().is_some(),
 			failed: false,
 		}
 	}
@@ -81,7 +79,7 @@ impl Preferences {
 			"contrast": self.contrast,
 			"date": self.date,
 			"appearance":self.appearance.map(|a|a.as_str()),
-			"seen": if self.seen { release() } else { "" }
+			"seen": if self.unread_notes { "" } else { release() }
 		})
 	}
 }
@@ -100,9 +98,6 @@ fn apply(value: Preferences) {
 
 fn edit(change: impl FnOnce(&mut Preferences)) {
 	let mut value = get();
-	if !value.prompt {
-		value.seen = true;
-	}
 	change(&mut value);
 	value.failed = false;
 	apply(value);
@@ -156,16 +151,12 @@ pub(crate) async fn restore() {
 		apply(prefs);
 		return;
 	};
-	let mut value = Preferences::decode(&data);
+	let value = Preferences::decode(&data);
 	if let Some(theme) = value.appearance {
 		leptoskit::appearance::set(theme);
 	}
-	if value.prompt && !notes::current_available() {
-		value.prompt = false;
-		value.seen = true;
-	}
 	apply(value);
-	if value.seen && data["seen"] != release() && !save(&value.encode()).await {
+	if !value.unread_notes && data["seen"] != release() && !save(&value.encode()).await {
 		apply(Preferences {
 			failed: true,
 			..value
@@ -211,18 +202,10 @@ pub(crate) fn date(day: chrono::NaiveDate) -> Option<String> {
 	Some(day.format(pattern).to_string())
 }
 
-pub(crate) fn watch() -> Option<Element> {
+pub(crate) fn watch() {
 	let revision = remember_keyed(&"display", || 0u32);
 	REVISION.set(Some(revision));
 	revision.get();
-	get().prompt.then(|| {
-		notes::sheet(|| {
-			edit(|p| {
-				p.seen = true;
-				p.prompt = false;
-			})
-		})
-	})
 }
 
 pub(crate) fn toggle() -> Element {
@@ -253,6 +236,23 @@ fn choices(
 
 pub(crate) fn options(notes: RwSignal<bool>) -> Element {
 	let p = get();
+	let mut whats_new = calm::action(En.whats_new_title());
+	if p.unread_notes {
+		whats_new = whats_new
+			.aria_label(notes::title())
+			.class("self-start flex-row items-center gap-2")
+			.child(
+				View()
+					.aria_hidden(true)
+					.class("rounded-[1rem] px-2 py-0.5")
+					.class(crate::theme::BG_SELECT)
+					.child(
+						Text(release())
+							.class("text-sm font-semibold")
+							.class(crate::theme::TEXT_BALLPOINT),
+					),
+			);
+	}
 	View()
 		.class("gap-3")
 		.child(calm::section_heading(En.prefs_display()))
@@ -305,23 +305,24 @@ pub(crate) fn options(notes: RwSignal<bool>) -> Element {
 			|p, i| p.money.suffix = i == 1,
 		))
 		.child(Text(format!("{} {}", En.prefs_version(), release())))
-		.child(calm::action(En.whats_new_title()).on_press(move || notes.set(true)))
+		.child(whats_new.on_press(move || {
+			notes.set(true);
+			if get().unread_notes {
+				edit(|p| p.unread_notes = false);
+			}
+		}))
 }
 
 pub(crate) fn sheet(notes: RwSignal<bool>) -> Element {
 	use crate::components::ledger_layout;
-	let close = move || {
-		notes.set(false);
-		if notes::current_available() {
-			edit(|p| p.seen = true)
-		}
-	};
+	let close = move || notes.set(false);
 	ledger_layout::sheet(
 		&notes::title(),
 		"notes-sheet",
 		ledger_layout::Form::Fit,
-		ledger_layout::Parts::new(ledger_layout::pane(notes::content(close)))
-			.header(notes::header(close)),
+		ledger_layout::Parts::new(ledger_layout::pane(notes::content()))
+			.header(notes::header(close))
+			.footer(calm::action(En.whats_new_done()).on_press(close)),
 		close,
 	)
 }
