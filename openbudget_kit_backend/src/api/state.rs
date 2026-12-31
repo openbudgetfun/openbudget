@@ -23,6 +23,7 @@ use leptoskit_auth::MailFuture;
 use leptoskit_auth::Mailbox;
 use leptoskit_auth::Mailer;
 use leptoskit_auth::SessionToken;
+use leptoskit_config::NativeConfig;
 use leptoskit_idp::Idp;
 use openbudget_db::Account;
 use openbudget_db::Category;
@@ -299,7 +300,7 @@ pub struct BackendState {
 	pub auth: Auth,
 	pub(super) provider_package: &'static str,
 	/// The site and the relying party must trust the same signed native apps.
-	pub native_apps: Arc<leptoskit_config::NativeConfig>,
+	pub native_apps: Arc<NativeConfig>,
 	pub idp: Idp,
 	/// Apple's published keys, for its server-to-server notices.
 	pub apple_keys: Arc<dyn super::apple_notifications::AppleKeys>,
@@ -331,6 +332,25 @@ pub struct BackendState {
 
 /// Reads one named server-held setting. Never logged, never sent to a client.
 type SecretLookup = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+const ASSOCIATIONS: (&str, Option<&str>, &[&str]) =
+	include!(concat!(env!("OUT_DIR"), "/associations.rs"));
+
+fn native_associations(
+	origin: &str,
+	provider_package: &str,
+	(package, team, certificates): (&str, Option<&str>, &[&str]),
+) -> NativeConfig {
+	let mut native = NativeConfig {
+		package_id: package.to_owned(),
+		..NativeConfig::default()
+	};
+	if provider_package == package && origin.starts_with("https://") {
+		native.apple_team_id = team.map(str::to_owned);
+		native.android_certificates = certificates.iter().copied().map(str::to_owned).collect();
+	}
+	native
+}
 
 impl BackendState {
 	/// Builds a native LeptosKit backend wired to `db`, `public_origin`, and
@@ -381,16 +401,7 @@ impl BackendState {
 			.on_delete_account::<super::lifecycle::AccountErasure>()
 			.passwords(super::auth::password_options());
 		let (auth, provider_package) = super::providers::configure(auth, &origin, &lookup);
-		let mut native = leptoskit_config::LeptoskitConfig::from_toml(
-			include_str!("../../../leptoskit.toml"),
-			std::path::Path::new("."),
-		)
-		.map_err(|_| "Invalid application configuration")?
-		.native;
-		if native.package_id != provider_package || !origin.starts_with("https://") {
-			native.apple_team_id = None;
-			native.android_certificates.clear();
-		}
+		let native = native_associations(&origin, provider_package, ASSOCIATIONS);
 		let auth = auth
 			.native_apps(leptoskit_auth::NativeApps {
 				package_id: provider_package.into(),
@@ -762,6 +773,40 @@ pub fn parse_id<T>(raw: &str, field: &str) -> Result<Id<T>, ApiError> {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn auth_native_associations_match_the_validated_manifest() {
+		let expected = leptoskit_config::LeptoskitConfig::from_toml(
+			include_str!("../../../leptoskit.toml"),
+			std::path::Path::new("."),
+		)
+		.unwrap()
+		.native;
+		let actual =
+			native_associations("https://example.test", &expected.package_id, ASSOCIATIONS);
+		assert_eq!(actual.package_id, expected.package_id);
+		assert_eq!(actual.apple_team_id, expected.apple_team_id);
+		assert_eq!(actual.android_certificates, expected.android_certificates);
+		assert!(actual.plugin_options.is_empty());
+	}
+
+	#[test]
+	fn auth_native_associations_require_https_and_the_configured_package() {
+		let fingerprint = "ab".repeat(32);
+		let certificates = [fingerprint.as_str()];
+		let apps = ("test.app", Some("ABCDE12345"), certificates.as_slice());
+		let trusted = native_associations("https://example.test", "test.app", apps);
+		assert_eq!(trusted.apple_team_id.as_deref(), Some("ABCDE12345"));
+		assert_eq!(trusted.android_certificate_digests(), [[0xab; 32]]);
+		for (origin, package) in [
+			("http://example.test", "test.app"),
+			("https://example.test", "test.app.debug"),
+		] {
+			let untrusted = native_associations(origin, package, apps);
+			assert!(untrusted.apple_team_id.is_none());
+			assert!(untrusted.android_certificates.is_empty());
+		}
+	}
 
 	#[tokio::test]
 	async fn auth_mailer_forwards_passkey_notices_and_keeps_sdk_codes_local() {

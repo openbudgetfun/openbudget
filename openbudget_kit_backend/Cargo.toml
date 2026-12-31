@@ -8,6 +8,9 @@ publish = false
 history-rehearsal = []
 solana-rehearsal = []
 
+[build-dependencies]
+leptoskit_config = { workspace = true }
+
 [dependencies]
 aes-gcm = "0.10"
 async-trait = "0.1"
