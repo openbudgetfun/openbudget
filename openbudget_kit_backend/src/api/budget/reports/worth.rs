@@ -465,25 +465,30 @@ pub(super) async fn read(
 	history: bool,
 	now: Time,
 ) -> Result<Value> {
-	let tx = state.db.begin_serializable().await?;
-	let entities = scope(&tx, user, args).await?;
-	let today = today(entities.first(), now)?;
-	let dates = if history {
-		periods(args)?
-	} else {
-		let d = if args["asOf"].is_null() {
-			today
-		} else {
-			date(args, "asOf")?
-		};
-		if d > today {
-			return Err(ApiError::validation("asOf cannot be in the future"));
+	let (tx, (entities, today, dates), report) = reporting_snapshot(state, user, args, || {
+		async {
+			let tx = state.db.begin_serializable().await?;
+			let entities = scope(&tx, user, args).await?;
+			let today = today(entities.first(), now)?;
+			let dates = if history {
+				periods(args)?
+			} else {
+				let d = if args["asOf"].is_null() {
+					today
+				} else {
+					date(args, "asOf")?
+				};
+				if d > today {
+					return Err(ApiError::validation("asOf cannot be in the future"));
+				}
+				vec![d]
+			};
+			Ok((tx, (entities, today, dates)))
 		}
-		vec![d]
-	};
+	})
+	.await?;
 	let start = dates[0];
 	let end = *dates.last().unwrap();
-	let report = reporting(&tx, user, args).await?;
 	let mut balances = balances(&tx, &entities, start, end, !history && start == today).await?;
 	let mut codes = BTreeSet::from([report.to_owned()]);
 	codes.extend(balances.iter().map(|b| b.code.to_owned()));

@@ -157,6 +157,79 @@ async fn authenticated_report_routes_on_postgres() {
 	wire_round_trip(instance().await).await;
 }
 
+async fn wait_for_settings(gate: &Tx, count: i64) {
+	let sql = "SELECT count(*) FROM pg_locks
+		WHERE locktype = 'advisory' AND NOT granted
+		AND pg_backend_pid() = ANY(pg_blocking_pids(pid))";
+	tokio::time::timeout(std::time::Duration::from_secs(15), async {
+		loop {
+			let rows = gate
+				.fetch(Statement {
+					sql: sql.into(),
+					args: vec![],
+				})
+				.await
+				.unwrap();
+			if matches!(rows[0][0], openbudget_db::Value::Int(n) if n == count) {
+				return;
+			}
+		}
+	})
+	.await
+	.expect("reports did not queue for first settings");
+}
+
+#[tokio::test]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn overlapping_first_reports_share_one_committed_currency() {
+	let state = instance().await;
+	let user = user(&state.db).await;
+	let mut e = entity(&state.db, user, 0).await;
+	e.base_currency_code = "GBP".into();
+	e.save(&state.db).await.unwrap();
+	let b = Book { state, user, e };
+	let settings = || UserSettings::query().filter(|s| s.user_id.eq(user));
+	assert_eq!(b.current().await["currencyCode"], "USD");
+	assert_eq!(settings().count(b.db()).await.unwrap(), 0);
+
+	// Queue history first, then crypto, so both have started before either
+	// can initialise the default. Observe the actual waiters on our lock.
+	let gate = b.db().begin().await.unwrap();
+	gate.fetch(Statement {
+		sql: "SELECT true FROM pg_advisory_xact_lock(hashtextextended($1, 0))".into(),
+		args: vec![openbudget_db::Value::Text(format!("user-settings:{user}"))],
+	})
+	.await
+	.unwrap();
+	let history = b.rpc(
+		"netWorthHistory",
+		json!({
+			"entityIds": [b.e.id.to_string()],
+			"fromDate": "2024-02-01",
+			"toDate": "2024-03-03",
+			"granularity": "month",
+		}),
+	);
+	let crypto = async {
+		wait_for_settings(&gate, 1).await;
+		let release = async {
+			wait_for_settings(&gate, 2).await;
+			gate.commit().await.unwrap();
+		};
+		tokio::join!(
+			b.rpc("cryptoBreakdown", json!({"grouping":"byAsset"})),
+			release
+		)
+		.0
+	};
+	let (history, crypto) = tokio::join!(history, crypto);
+	assert_eq!(history.unwrap()["currencyCode"], "GBP");
+	assert_eq!(crypto.unwrap()["currencyCode"], "GBP");
+	let stored = settings().all(b.db()).await.unwrap();
+	assert_eq!(stored.len(), 1);
+	assert_eq!(stored[0].reporting_currency_code, "GBP");
+}
+
 #[tokio::test]
 #[ignore]
 async fn postgres_numeric_sum_is_validated_before_narrowing() {

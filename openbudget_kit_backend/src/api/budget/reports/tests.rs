@@ -331,6 +331,28 @@ async fn authenticated_wire_round_trip() {
 	wire_round_trip(state(false).await).await;
 }
 
+#[tokio::test]
+async fn only_an_authorized_default_report_persists_the_first_book_currency() {
+	let mut b = Book::new().await;
+	b.e.base_currency_code = "GBP".into();
+	b.e.save(&b.state.db).await.unwrap();
+	let foreign = b.foreign().await;
+	let denied = b.rpc("netWorth", json!({"entityIds": [foreign.id]})).await;
+	assert_eq!(denied.unwrap_err().code, "ForbiddenException");
+	let args = json!({"grouping": "byAsset", "currencyCode": "EUR"});
+	assert_eq!(b.read("cryptoBreakdown", args).await["currencyCode"], "EUR");
+	assert_eq!(UserSettings::query().count(b.db()).await.unwrap(), 0);
+
+	let view = b
+		.read("cryptoBreakdown", json!({"grouping": "byAsset"}))
+		.await;
+	assert_eq!(view["currencyCode"], "GBP");
+	b.e.clone().destroy(b.db()).await.unwrap();
+	assert_eq!(b.read("netWorth", json!({})).await["currencyCode"], "GBP");
+	let settings = b.write("settings", "get", json!({})).await;
+	assert_eq!(settings["reportingCurrencyCode"], "GBP");
+}
+
 async fn wire_round_trip(state: BackendState) {
 	use crate::api::codec::encode_lkw_bytes;
 	let auth = crate::api::auth::register_email_password(

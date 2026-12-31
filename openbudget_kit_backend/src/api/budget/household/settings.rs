@@ -41,8 +41,9 @@ fn wire(row: &UserSettings) -> SettingsWire {
 	}
 }
 
-/// Loads the caller's settings, creating them on first use. Run it inside
-/// a transaction: the advisory lock keeps two first reads from racing.
+/// Loads the caller's settings, creating them on first use. On PostgreSQL
+/// use a normal transaction so the query after the advisory lock can see
+/// a row committed by the previous holder.
 pub(super) async fn ensure(
 	conn: &impl Connection,
 	user_id: Id<AuthAccount>,
@@ -69,24 +70,22 @@ pub(super) async fn ensure(
 	.await?)
 }
 
-/// The caller's reporting currency, initialised once from their first book
-/// (or USD) and stored, as the earlier `UserSettingsService` did. Reports
-/// call this so a combined total and `settings.get` always name the same
-/// currency, even after the first book is deleted. Kept answers go by it
-/// too: see `changes::BudgetVersion`.
-pub(in crate::api::budget) async fn reporting_currency(
-	conn: &impl Connection,
+/// Commits any first-use default before a report takes its snapshot.
+pub(in crate::api::budget) async fn load_settings(
+	state: &BackendState,
 	user_id: Id<AuthAccount>,
-) -> Result<String, ApiError> {
-	Ok(ensure(conn, user_id).await?.reporting_currency_code)
-}
-
-pub(super) async fn get(state: &BackendState, user_id: Id<AuthAccount>) -> Result<SettingsWire, ApiError> {
-	let row = state
+) -> Result<UserSettings, ApiError> {
+	state
 		.db
 		.transaction(async |tx| ensure(tx, user_id).await)
-		.await?;
-	Ok(wire(&row))
+		.await
+}
+
+pub(super) async fn get(
+	state: &BackendState,
+	user_id: Id<AuthAccount>,
+) -> Result<SettingsWire, ApiError> {
+	Ok(wire(&load_settings(state, user_id).await?))
 }
 
 pub(super) async fn set_reporting_currency(

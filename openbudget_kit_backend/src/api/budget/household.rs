@@ -57,7 +57,7 @@ pub fn spawn_background(state: &BackendState) {
 	recurring::spawn_background(state);
 	changes::spawn_background(state);
 }
-pub(in crate::api::budget) use settings::reporting_currency;
+pub(in crate::api::budget) use settings::load_settings;
 
 /// The household rules other modules create rows through, inside a
 /// transaction that already holds the book's lock and checked the caller's
