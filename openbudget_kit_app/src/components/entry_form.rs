@@ -3,9 +3,9 @@
 //! server that cannot be reached, and the sign-in form itself, which the
 //! sheet over an expired session reuses.
 //!
-//! Nothing typed is cleared by an error. The email lives in the session, so
-//! moving between the three screens keeps it; a password is cleared only
-//! once it has been accepted.
+//! The email lives in the session, so moving between screens keeps it.
+//! A reset whose token may have been used drops the token and password
+//! together. Only a confirmed change can sign in automatically.
 
 #[cfg(any(
 	test,
@@ -108,6 +108,12 @@ enum Failure {
 	Refused(Option<ServerException>),
 	/// Nothing came back, or nothing usable: what was typed may be fine.
 	Away(&'static str),
+}
+
+// Timeouts and disconnected clients do not prove refusal.
+fn definitely_refused(error: &Error) -> bool {
+	matches!(error, Error::Server { status, .. }
+		if (400..500).contains(status) && !matches!(status, 408 | 499))
 }
 
 fn failure(error: &Error) -> Failure {
@@ -391,11 +397,7 @@ impl Interaction {
 	}
 
 	fn failed(&mut self, error: &Error) {
-		// Timeouts and disconnected clients do not prove refusal.
-		if let Error::Server { status, .. } = *error
-			&& (400..500).contains(&status)
-			&& !matches!(status, 408 | 499)
-		{
+		if definitely_refused(error) {
 			self.finish();
 		}
 	}
@@ -700,6 +702,8 @@ pub(crate) enum EmailCodeStep {
 	Email,
 	Code,
 	Password,
+	/// The reset may have taken effect, or its code can no longer be used.
+	Recover,
 	/// The password changed, but signing in with it did not go through.
 	Changed,
 }
@@ -784,7 +788,7 @@ impl EmailCodeFlow {
 			return;
 		}
 		let step = if resend { EmailCodeStep::Email } else { shown };
-		if step == EmailCodeStep::Changed {
+		if matches!(step, EmailCodeStep::Changed | EmailCodeStep::Recover) {
 			return;
 		}
 		let session = entry.session.clone();
@@ -899,10 +903,21 @@ impl EmailCodeFlow {
 					credentials
 				}
 				Err(error) => {
+					let finishing_reset = config.kind == EmailCodeKind::ResetPassword
+						&& step == EmailCodeStep::Password;
 					let (part, message) = match failure(&error) {
+						_ if finishing_reset && !definitely_refused(&error) => (
+							Part::Form,
+							"OpenBudget could not confirm whether your password changed.".into(),
+						),
 						Failure::Away(message) => (Part::Form, message.into()),
 						Failure::Refused(exception) => (config.refused)(step, exception),
 					};
+					if finishing_reset && part == Part::Form {
+						self.password.set(String::new());
+						self.token.set(String::new());
+						self.step.set(EmailCodeStep::Recover);
+					}
 					self.fields.report(self.problem, part, message);
 					return;
 				}
@@ -951,6 +966,7 @@ impl EmailCodeFlow {
 			EmailCodeStep::Email => (1, config.step_hints[0]),
 			EmailCodeStep::Code => (2, config.step_hints[1]),
 			EmailCodeStep::Password => (3, config.step_hints[2]),
+			EmailCodeStep::Recover => (3, "Sign in or get a new code"),
 			EmailCodeStep::Changed => (3, config.step_hints[3]),
 		};
 		let (back_label, back_route) = config.kind.back();
@@ -977,6 +993,15 @@ impl EmailCodeFlow {
 		}
 
 		let main = match step {
+			EmailCodeStep::Recover => View()
+				.class("gap-4")
+				.children(problem.clone().map(|(_, message)| error_text(message)))
+				.child(
+					Text(
+						"Try signing in with your new password first. If that does not work, send a new code.",
+					)
+					.class("text-base"),
+				),
 			EmailCodeStep::Email => {
 				email_field(&session, form.problem, form.fields.email, submit.clone())
 			}
@@ -1041,6 +1066,12 @@ impl EmailCodeFlow {
 				}))
 		});
 		let to_login = navigation.clone();
+		if step == EmailCodeStep::Recover {
+			let recovery = main
+				.child(SketchButton("Sign in").on_press(move || to_login.replace(Login)))
+				.children(again);
+			return entry_page(intro, recovery, None);
+		}
 		let providers = (config.kind == EmailCodeKind::Register && step == EmailCodeStep::Email)
 			.then(|| provider_buttons(&entry))
 			.flatten();

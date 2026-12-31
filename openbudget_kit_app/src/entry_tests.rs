@@ -1,6 +1,6 @@
 //! Signing in, registering, resetting a password and an expired session,
 //! against a stub server: every error beside its field with the next step,
-//! nothing typed lost, and the sign-in sheet over the screen it ended on.
+//! recovery when a reset is uncertain, and the sign-in sheet over the screen it ended on.
 
 use leptoskit::native::Role;
 use leptoskit::native::reactive::GetUntracked;
@@ -416,18 +416,6 @@ async fn a_reset_says_why_a_code_failed_then_signs_in_with_the_new_password() {
 
 			type_in(&mut tester, "New password", "a much longer passphrase");
 			tester.tap(&button("Change password")).unwrap();
-			api.next().await.hang_up();
-			wait_for(&mut tester, UNREACHABLE).await;
-			assert!(!api.session.is_signed_in());
-			api.quiet().await;
-
-			tester.tap(&button("Change password")).unwrap();
-			api.next().await.reply(json!({"ok": false}));
-			wait_for(&mut tester, UNANSWERED).await;
-			assert!(!api.session.is_signed_in());
-			api.quiet().await;
-
-			tester.tap(&button("Change password")).unwrap();
 			api.next().await.reply(json!({"ok": true}));
 			api.expect(
 				"emailIdp/login",
@@ -450,23 +438,113 @@ async fn a_reset_says_why_a_code_failed_then_signs_in_with_the_new_password() {
 		.await;
 }
 
+async fn submit_reset(api: &mut Fixture) -> (WidgetTester, crate::routes::Navigation, Request) {
+	let (mut tester, navigation) = entry(api, ResetPassword).await;
+	type_in(&mut tester, "Email", EMAIL);
+	tester.tap(&button("Send a code")).unwrap();
+	api.next().await.reply(json!("reset"));
+	wait_for_widget(&mut tester, &Finder::label("Verification code")).await;
+	type_in(&mut tester, "Verification code", "1234");
+	tester.tap(&button("Continue")).unwrap();
+	api.next().await.reply(json!("finish"));
+	wait_for_widget(&mut tester, &Finder::label("New password")).await;
+	type_in(&mut tester, "New password", "a much longer passphrase");
+	tester.tap(&button("Change password")).unwrap();
+	let finish = api
+		.expect(
+			"emailIdp/finishPasswordReset",
+			None,
+			json!({"finishPasswordResetToken": "finish", "newPassword": "a much longer passphrase"}),
+		)
+		.await;
+	(tester, navigation, finish)
+}
+
+#[tokio::test]
+async fn an_unconfirmed_reset_offers_sign_in_with_only_the_email() {
+	LocalSet::new()
+		.run_until(async {
+			for outcome in ["disconnected", "invalid", "timeout", "unavailable"] {
+				let mut api = Fixture::signed_out().await;
+				let (mut tester, navigation, finish) = submit_reset(&mut api).await;
+				match outcome {
+					"disconnected" => finish.hang_up(),
+					"invalid" => finish.reply(json!({"ok": false})),
+					"timeout" => finish.fail(408, json!({})),
+					_ => finish.fail(503, json!({})),
+				}
+				wait_for_widget(
+					&mut tester,
+					&alert("OpenBudget could not confirm whether your password changed."),
+				)
+				.await;
+				wait_for(
+					&mut tester,
+					"Try signing in with your new password first. If that does not work, send a new code.",
+				)
+				.await;
+				absent(&tester, &button("Change password"));
+				tester.find(&button("Send a new code")).unwrap();
+				assert!(!api.session.is_signed_in());
+				api.quiet().await;
+				if outcome == "disconnected" {
+					guard(&mut tester, "unconfirmed password reset");
+				}
+				tester.tap(&button("Sign in")).unwrap();
+				assert_eq!(navigation.current(), Login.into());
+				assert_eq!(value(&tester, "Email").as_deref(), Some(EMAIL));
+				assert_eq!(value(&tester, "Password").unwrap_or_default(), "");
+				api.quiet().await;
+			}
+		})
+		.await;
+}
+
+#[tokio::test]
+async fn an_unusable_reset_token_offers_a_fresh_code_without_replaying_the_password() {
+	LocalSet::new()
+		.run_until(async {
+			for (reason, message) in [
+				("expired", "That code has expired or has already been used."),
+				("tooManyAttempts", "Too many tries with that code."),
+			] {
+				let mut api = Fixture::signed_out().await;
+				let (mut tester, _navigation, finish) = submit_reset(&mut api).await;
+				finish.fail(400, reset_refused(reason));
+				wait_for_widget(&mut tester, &alert(message)).await;
+				tester.find(&button("Sign in")).unwrap();
+				absent(&tester, &button("Change password"));
+				api.quiet().await;
+				tester.tap(&button("Send a new code")).unwrap();
+				api.expect("emailIdp/startPasswordReset", None, json!({"email": EMAIL}))
+					.await
+					.reply(json!("fresh"));
+				wait_for_widget(&mut tester, &Finder::label("Verification code")).await;
+				type_in(&mut tester, "Verification code", "4567");
+				tester.tap(&button("Continue")).unwrap();
+				api.expect(
+					"emailIdp/verifyPasswordResetCode",
+					None,
+					json!({"passwordResetRequestId": "fresh", "verificationCode": "4567"}),
+				)
+				.await
+				.reply(json!("fresh-token"));
+				wait_for_widget(&mut tester, &Finder::label("New password")).await;
+				assert_eq!(value(&tester, "New password").unwrap_or_default(), "");
+				assert!(!api.session.is_signed_in());
+				api.quiet().await;
+			}
+		})
+		.await;
+}
+
 #[tokio::test]
 async fn a_changed_password_that_cannot_sign_in_says_so_and_offers_sign_in() {
 	LocalSet::new()
 		.run_until(async {
 			let mut api = Fixture::signed_out().await;
-			let (mut tester, navigation) = entry(&api, ResetPassword).await;
-			type_in(&mut tester, "Email", EMAIL);
-			tester.tap(&button("Send a code")).unwrap();
-			api.next().await.reply(json!("reset"));
-			wait_for_widget(&mut tester, &Finder::label("Verification code")).await;
-			type_in(&mut tester, "Verification code", "1234");
-			tester.tap(&button("Continue")).unwrap();
-			api.next().await.reply(json!("finish"));
-			wait_for_widget(&mut tester, &Finder::label("New password")).await;
-			type_in(&mut tester, "New password", "a much longer passphrase");
-			tester.tap(&button("Change password")).unwrap();
-			api.next().await.reply(json!({"ok": true}));
+			let (mut tester, navigation, finish) = submit_reset(&mut api).await;
+			finish.reply(json!({"ok": true}));
 			api.next().await.hang_up();
 			wait_for(
 				&mut tester,
