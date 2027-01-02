@@ -3,6 +3,48 @@
 The changes you will notice in the app, newest first. Developer notes live in
 [CHANGELOG.md](CHANGELOG.md).
 
+## [1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)
+
+Grouped release for `openbudget`.
+
+### New
+
+#### Sort your payments like the day's post
+
+_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #654](https://github.com/openbudgetfun/openbudget/pull/654)
+
+Payments with no envelope now wait in one place, as a pile of letters: one for each payee, with what they came to and the latest few. "Always Groceries" puts them all in Groceries and sends later ones there too. "Just these 14" moves only those. When OpenBudget is only guessing, from a similar name or the bank's own category, "Just these" comes first, and you can always choose another envelope or leave a letter for later.
+
+Undo is under the letter after every press, and it takes back the rule as well. The arrow keys turn the letters, Enter files the one in front of you and U undoes.
+
+"Already sorted" shows what was put away without you picking each envelope, and whether your rule, your earlier choices or your AI put it there. Take back any pile that is wrong.
+
+The Plan says how many letters wait, and says nothing when there are none. You can also get there from More, and from "Uncategorised" in an account's list.
+
+- **See what is new, and pick what you hear about.** A bell at the top of the app shows how many notifications are new. They tell you when a bill or a fine is coming up, a category went over budget, transactions wait to be sorted, a bank connection stopped, or someone shared a budget with you. Open one to go straight to it, or mark them all as read. Each kind has its own switch under Notifications. They never include amounts, and nothing is sent to your phone or browser yet.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #667](https://github.com/openbudgetfun/openbudget/pull/667)
+- **Protect your account with a passkey or authenticator app.** In Account settings, choose **Manage verification** to turn on two-step verification. You can sign in directly with a passkey on supported devices, or use a passkey or authenticator code after a password, Apple or Google. Save your one-time recovery codes somewhere private in case you lose your device. Your sign-in stays the same until you add a method.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #672](https://github.com/openbudgetfun/openbudget/pull/672)
+- **Import two years of bank history at once.** Import a bank CSV of up to 10,000 rows or 4 MB in one go, where it used to stop at 1,000 rows and 1 MB. Duplicates and the categories OpenBudget already knows are now looked up for the whole statement together, not one row at a time. You can watch a long import move along, and "Remove these" still takes out exactly the transactions it added.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #674](https://github.com/openbudgetfun/openbudget/pull/674)
+
+### Fixed
+
+- **Find Account settings faster.** Open Account settings just above Sign out in the sidebar, even when it’s collapsed. On a phone, tap More and look at the top of the page. You can check who’s signed in, change your password or export your budgets there.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #670](https://github.com/openbudgetfun/openbudget/pull/670)
+- **Open your first reports together.** Net worth and crypto breakdown could fail to load when you opened them together for the first time. Both now use the same saved reporting currency, even if you later delete your first budget.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #673](https://github.com/openbudgetfun/openbudget/pull/673)
+- **Large text stays on the page.** With large text on a phone, some words ran out of their box or off the screen, and on the Plan the names of your categories could disappear. Now the words on Plan, Accounts, Reflect and More wrap, or move to a line of their own. Nothing changes at the usual text size.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #659](https://github.com/openbudgetfun/openbudget/pull/659)
+- **The bars at the top and bottom of a phone hold large text.** With large text, "Hide amounts" covered your budget's name, and the names under the icons at the bottom ran together. Now the action moves to its own line, and at the bottom the page you are on keeps its name while the rest show their icons.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #657](https://github.com/openbudgetfun/openbudget/pull/657)
+- **Sign in after changing your password.** OpenBudget now signs you in after it confirms that you reset your password or added one for the first time. If the connection drops or your code no longer works, you can try signing in with your new password or request a fresh code.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #669](https://github.com/openbudgetfun/openbudget/pull/669)
+- **The Money guide suggests a tax category when it is clear.** Asked for the tax category of a payment such as "Office supplies", the Money guide often held back and asked for the receipt first. It now suggests the category and says which receipt or invoice to keep. Nothing changes until you apply the suggestion. When it is unclear what a payment was for, the guide still asks and suggests nothing.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #660](https://github.com/openbudgetfun/openbudget/pull/660)
+- **OpenBudget goes straight to your screen after an update.** You can sign in, follow a link or get back to your budget without closing release notes first. Open **What's new** in Settings whenever you're ready. The action shows the new version until you read it.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #671](https://github.com/openbudgetfun/openbudget/pull/671)
+
 ## [1.4.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.4.0) (2026-12-30)
 
 Grouped release for `openbudget`.

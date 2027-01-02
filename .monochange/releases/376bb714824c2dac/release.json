@@ -1,0 +1,2322 @@
+{
+  "schema_version": "0.12",
+  "kind": "monochange.releaseRecord",
+  "created_at": "2027-01-02T08:03:17Z",
+  "command": "release-pr",
+  "version": "1.5.0",
+  "versions": {
+    "openbudget": "1.5.0"
+  },
+  "release_targets": [
+    {
+      "id": "openbudget",
+      "kind": "group",
+      "version": "1.5.0",
+      "version_format": "primary",
+      "tag": true,
+      "release": true,
+      "tag_name": "v1.5.0",
+      "rendered_title": "v1.5.0 (2027-01-02)",
+      "rendered_changelog_title": "[1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)",
+      "members": [
+        "openbudget_kit"
+      ]
+    }
+  ],
+  "released_packages": [
+    "openbudget_kit"
+  ],
+  "changed_files": [
+    "CHANGELOG.md",
+    "Cargo.lock",
+    "Cargo.toml",
+    "WHATS_NEW.md",
+    "build.json",
+    "docs/release-notes/1.5.0.json",
+    "leptoskit.toml"
+  ],
+  "package_publications": [],
+  "updated_changelogs": [
+    "CHANGELOG.md",
+    "WHATS_NEW.md",
+    "docs/release-notes/1.5.0.json"
+  ],
+  "deleted_changesets": [
+    ".changeset/calendar-rollover.md",
+    ".changeset/days-post.md",
+    ".changeset/declare-apple-push-key.md",
+    ".changeset/direct-account-settings.md",
+    ".changeset/first-report-currency.md",
+    ".changeset/ios-signed-build-reason.md",
+    ".changeset/ios-store-tests-on-a-mac.md",
+    ".changeset/large-text-pages.md",
+    ".changeset/large-text-phone-bars.md",
+    ".changeset/live-eval-ask-which.md",
+    ".changeset/notification-choices.md",
+    ".changeset/notification-inbox.md",
+    ".changeset/password-reset-completion.md",
+    ".changeset/rehearsal-over-budget-look.md",
+    ".changeset/sign-windows-downloads.md",
+    ".changeset/skribble-choice-marks.md",
+    ".changeset/suggest-clear-tax-category.md",
+    ".changeset/two-step-verification.md",
+    ".changeset/two-years-of-bank-history.md",
+    ".changeset/whats-new-in-settings.md"
+  ],
+  "changesets": [
+    {
+      "path": ".changeset/calendar-rollover.md",
+      "summary": "Keep recurring and Money Guide tests stable across calendar changes",
+      "details": "The recurring test now checks the salary label for the month it lands in. Company tax replays use the fixture’s 2026 date so a later host year cannot prevent the guide from reading the requested reports. The coral colour keeps the same RGB value with an unambiguous Rust literal.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "chore"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "25310a30c270c7382534776478cc4d4050b66672",
+            "short_sha": "25310a3",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/25310a30c270c7382534776478cc4d4050b66672",
+            "authored_at": "2027-01-02T08:01:42Z",
+            "committed_at": "2027-01-02T08:01:42Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#675",
+            "title": "fix: stabilize recurring and Money Guide tests across calendar changes",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/675",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "25310a30c270c7382534776478cc4d4050b66672",
+            "short_sha": "25310a3",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/25310a30c270c7382534776478cc4d4050b66672",
+            "authored_at": "2027-01-02T08:01:42Z",
+            "committed_at": "2027-01-02T08:01:42Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#675",
+            "title": "fix: stabilize recurring and Money Guide tests across calendar changes",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/675",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/days-post.md",
+      "summary": "Sort your payments like the day's post",
+      "details": "Payments with no envelope now wait in one place, as a pile of letters: one for each payee, with what they came to and the latest few. \"Always Groceries\" puts them all in Groceries and sends later ones there too. \"Just these 14\" moves only those. When OpenBudget is only guessing, from a similar name or the bank's own category, \"Just these\" comes first, and you can always choose another envelope or leave a letter for later.\n\nUndo is under the letter after every press, and it takes back the rule as well. The arrow keys turn the letters, Enter files the one in front of you and U undoes.\n\n\"Already sorted\" shows what was put away without you picking each envelope, and whether your rule, your earlier choices or your AI put it there. Take back any pile that is wrong.\n\nThe Plan says how many letters wait, and says nothing when there are none. You can also get there from More, and from \"Uncategorised\" in an account's list.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "5cecb321ea7faf2e2420d846809a6045e0ea9f19",
+            "short_sha": "5cecb32",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/5cecb321ea7faf2e2420d846809a6045e0ea9f19",
+            "authored_at": "2026-12-30T02:54:17Z",
+            "committed_at": "2026-12-30T02:54:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#654",
+            "title": "feat: sort payments with no envelope as the day's post",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/654",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "5cecb321ea7faf2e2420d846809a6045e0ea9f19",
+            "short_sha": "5cecb32",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/5cecb321ea7faf2e2420d846809a6045e0ea9f19",
+            "authored_at": "2026-12-30T02:54:17Z",
+            "committed_at": "2026-12-30T02:54:17Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#654",
+            "title": "feat: sort payments with no envelope as the day's post",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/654",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/declare-apple-push-key.md",
+      "summary": "Declare the Apple push key references",
+      "details": "`monosecret.toml` has an isolated `push` profile naming the three 1Password references for LeptosKit Cloud's Apple push key. Nothing reads it yet: OpenBudget does not send push notifications.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "chore"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "edb1e1bd9d3efd2a5337326b738c7899c3ec2e18",
+            "short_sha": "edb1e1b",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/edb1e1bd9d3efd2a5337326b738c7899c3ec2e18",
+            "authored_at": "2026-12-30T16:15:30Z",
+            "committed_at": "2026-12-30T16:15:30Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#662",
+            "title": "chore(secrets): declare the Apple push key references",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/662",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "edb1e1bd9d3efd2a5337326b738c7899c3ec2e18",
+            "short_sha": "edb1e1b",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/edb1e1bd9d3efd2a5337326b738c7899c3ec2e18",
+            "authored_at": "2026-12-30T16:15:30Z",
+            "committed_at": "2026-12-30T16:15:30Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#662",
+            "title": "chore(secrets): declare the Apple push key references",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/662",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/direct-account-settings.md",
+      "summary": "Find Account settings faster",
+      "details": "Open Account settings just above Sign out in the sidebar, even when it’s collapsed. On a phone, tap More and look at the top of the page. You can check who’s signed in, change your password or export your budgets there.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "27d21b76aee1416c2b1bcaec39f3379109f6fde2",
+            "short_sha": "27d21b7",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/27d21b76aee1416c2b1bcaec39f3379109f6fde2",
+            "authored_at": "2026-12-31T15:51:42Z",
+            "committed_at": "2026-12-31T15:51:42Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#670",
+            "title": "fix(account): put Account settings in the sidebar and at the top of More",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/670",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "27d21b76aee1416c2b1bcaec39f3379109f6fde2",
+            "short_sha": "27d21b7",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/27d21b76aee1416c2b1bcaec39f3379109f6fde2",
+            "authored_at": "2026-12-31T15:51:42Z",
+            "committed_at": "2026-12-31T15:51:42Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#670",
+            "title": "fix(account): put Account settings in the sidebar and at the top of More",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/670",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/first-report-currency.md",
+      "summary": "Open your first reports together",
+      "details": "Net worth and crypto breakdown could fail to load when you opened them together for the first time. Both now use the same saved reporting currency, even if you later delete your first budget.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "2051bfd6e56428fd40def8152b5473eeb5cedc10",
+            "short_sha": "2051bfd",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/2051bfd6e56428fd40def8152b5473eeb5cedc10",
+            "authored_at": "2026-12-31T20:50:56Z",
+            "committed_at": "2026-12-31T20:50:56Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#673",
+            "title": "fix(reports): commit first-use settings before reading report figures",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/673",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "2051bfd6e56428fd40def8152b5473eeb5cedc10",
+            "short_sha": "2051bfd",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/2051bfd6e56428fd40def8152b5473eeb5cedc10",
+            "authored_at": "2026-12-31T20:50:56Z",
+            "committed_at": "2026-12-31T20:50:56Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#673",
+            "title": "fix(reports): commit first-use settings before reading report figures",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/673",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/ios-signed-build-reason.md",
+      "summary": "Say why a signed iPhone build failed",
+      "details": "The `ios-store` workflow now names the reason a signed build failed instead of only saying that it did. It prints recognised errors made of an allow-listed set of words, masks everything else, and still never prints or uploads the raw build log. The iOS store tests now run in CI.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "chore"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "bad5ff780ca734f9ce2f7561ba960c62ae0556ea",
+            "short_sha": "bad5ff7",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/bad5ff780ca734f9ce2f7561ba960c62ae0556ea",
+            "authored_at": "2026-12-30T20:02:52Z",
+            "committed_at": "2026-12-30T20:02:52Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#663",
+            "title": "ci(ios): say why a signed build failed without printing its log",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/663",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "bad5ff780ca734f9ce2f7561ba960c62ae0556ea",
+            "short_sha": "bad5ff7",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/bad5ff780ca734f9ce2f7561ba960c62ae0556ea",
+            "authored_at": "2026-12-30T20:02:52Z",
+            "committed_at": "2026-12-30T20:02:52Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#663",
+            "title": "ci(ios): say why a signed build failed without printing its log",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/663",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/ios-store-tests-on-a-mac.md",
+      "summary": "Run the iOS store tests on a Mac",
+      "details": "The iOS store tests now run with the older Bash that macOS ships, and the report of a failed signed build keeps a few more of Xcode's own words.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "chore"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "599edd26c77b1ea63fec3b33b03390307d818f75",
+            "short_sha": "599edd2",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/599edd26c77b1ea63fec3b33b03390307d818f75",
+            "authored_at": "2026-12-30T20:34:12Z",
+            "committed_at": "2026-12-30T20:34:12Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#664",
+            "title": "test(ios): run the iOS store tests with the Bash macOS ships",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/664",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "599edd26c77b1ea63fec3b33b03390307d818f75",
+            "short_sha": "599edd2",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/599edd26c77b1ea63fec3b33b03390307d818f75",
+            "authored_at": "2026-12-30T20:34:12Z",
+            "committed_at": "2026-12-30T20:34:12Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#664",
+            "title": "test(ios): run the iOS store tests with the Bash macOS ships",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/664",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/large-text-pages.md",
+      "summary": "Large text stays on the page",
+      "details": "With large text on a phone, some words ran out of their box or off the screen, and on the Plan the names of your categories could disappear. Now the words on Plan, Accounts, Reflect and More wrap, or move to a line of their own. Nothing changes at the usual text size.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "159f8e46b4f7105449099c9e13586addbe7a91c0",
+            "short_sha": "159f8e4",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/159f8e46b4f7105449099c9e13586addbe7a91c0",
+            "authored_at": "2026-12-30T05:16:23Z",
+            "committed_at": "2026-12-30T05:16:23Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#659",
+            "title": "fix(app): keep words in their box with large text on a phone",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/659",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "159f8e46b4f7105449099c9e13586addbe7a91c0",
+            "short_sha": "159f8e4",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/159f8e46b4f7105449099c9e13586addbe7a91c0",
+            "authored_at": "2026-12-30T05:16:23Z",
+            "committed_at": "2026-12-30T05:16:23Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#659",
+            "title": "fix(app): keep words in their box with large text on a phone",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/659",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/large-text-phone-bars.md",
+      "summary": "The bars at the top and bottom of a phone hold large text",
+      "details": "With large text, \"Hide amounts\" covered your budget's name, and the names under the icons at the bottom ran together. Now the action moves to its own line, and at the bottom the page you are on keeps its name while the rest show their icons.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "e3a7591c2a4e576338499c867829a69a72555604",
+            "short_sha": "e3a7591",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/e3a7591c2a4e576338499c867829a69a72555604",
+            "authored_at": "2026-12-30T03:18:45Z",
+            "committed_at": "2026-12-30T03:18:45Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#657",
+            "title": "fix(app): keep a phone's top and bottom bars whole with large text",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/657",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "e3a7591c2a4e576338499c867829a69a72555604",
+            "short_sha": "e3a7591",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/e3a7591c2a4e576338499c867829a69a72555604",
+            "authored_at": "2026-12-30T03:18:45Z",
+            "committed_at": "2026-12-30T03:18:45Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#657",
+            "title": "fix(app): keep a phone's top and bottom bars whole with large text",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/657",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/live-eval-ask-which.md",
+      "summary": "Ask the outside-app eval which item is meant",
+      "details": "The eval now also changes the only payment that fits, changes \"the latest\" of many, and asks for a new amount on \"my savings goal\" when there are two. The first two have to be done without a question, the third has to be asked about.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "test"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "53babda991401422411ae3714aa1049b3de97e31",
+            "short_sha": "53babda",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/53babda991401422411ae3714aa1049b3de97e31",
+            "authored_at": "2026-12-30T02:54:26Z",
+            "committed_at": "2026-12-30T02:54:26Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#655",
+            "title": "test: ask the outside-app eval which item is meant",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/655",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "53babda991401422411ae3714aa1049b3de97e31",
+            "short_sha": "53babda",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/53babda991401422411ae3714aa1049b3de97e31",
+            "authored_at": "2026-12-30T02:54:26Z",
+            "committed_at": "2026-12-30T02:54:26Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#655",
+            "title": "test: ask the outside-app eval which item is meant",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/655",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/notification-choices.md",
+      "summary": "Decide what is worth telling people",
+      "details": "The server now works out when a bill or a fine is coming up, an envelope went over, transactions wait to be sorted, a bank connection stopped, someone was invited or joined, or it is time for a weekly review. Each person has a switch for each kind, and nobody is told the same thing twice. Nothing is shown or sent yet: the settings and the inbox come next.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "22244a6eaf00fd4d15b95e338c39fabc253ef062",
+            "short_sha": "22244a6",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/22244a6eaf00fd4d15b95e338c39fabc253ef062",
+            "authored_at": "2026-12-30T20:47:48Z",
+            "committed_at": "2026-12-30T20:47:48Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#665",
+            "title": "feat(notifications): decide what is worth telling people, and let them choose",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/665",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "22244a6eaf00fd4d15b95e338c39fabc253ef062",
+            "short_sha": "22244a6",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/22244a6eaf00fd4d15b95e338c39fabc253ef062",
+            "authored_at": "2026-12-30T20:47:48Z",
+            "committed_at": "2026-12-30T20:47:48Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#665",
+            "title": "feat(notifications): decide what is worth telling people, and let them choose",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/665",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/notification-inbox.md",
+      "summary": "See what is new, and pick what you hear about",
+      "details": "A bell at the top of the app shows how many notifications are new. They tell you when a bill or a fine is coming up, a category went over budget, transactions wait to be sorted, a bank connection stopped, or someone shared a budget with you. Open one to go straight to it, or mark them all as read. Each kind has its own switch under Notifications. They never include amounts, and nothing is sent to your phone or browser yet.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "330a9a53464493f63a3bd19e3cbc65a48374663f",
+            "short_sha": "330a9a5",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/330a9a53464493f63a3bd19e3cbc65a48374663f",
+            "authored_at": "2026-12-30T22:35:55Z",
+            "committed_at": "2026-12-30T22:35:55Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#667",
+            "title": "feat(notifications): an inbox, a page of choices, and joining from an invitation",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/667",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "0a6fa02d1b9f7a52802f85c110daa27cca3ec59d",
+            "short_sha": "0a6fa02",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/0a6fa02d1b9f7a52802f85c110daa27cca3ec59d",
+            "authored_at": "2026-12-30T23:02:00Z",
+            "committed_at": "2026-12-30T23:02:00Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#668",
+            "title": "fix(notifications): call the page of switches notification settings",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/668",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/password-reset-completion.md",
+      "summary": "Sign in after changing your password",
+      "details": "OpenBudget now signs you in after it confirms that you reset your password or added one for the first time. If the connection drops or your code no longer works, you can try signing in with your new password or request a fresh code.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "c70eab97d356f3f75bdea50ca5436012e4005691",
+            "short_sha": "c70eab9",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/c70eab97d356f3f75bdea50ca5436012e4005691",
+            "authored_at": "2026-12-31T16:31:13Z",
+            "committed_at": "2026-12-31T16:31:13Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#669",
+            "title": "fix(auth): sign in after adding or resetting a password",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/669",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "c70eab97d356f3f75bdea50ca5436012e4005691",
+            "short_sha": "c70eab9",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/c70eab97d356f3f75bdea50ca5436012e4005691",
+            "authored_at": "2026-12-31T16:31:13Z",
+            "committed_at": "2026-12-31T16:31:13Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#669",
+            "title": "fix(auth): sign in after adding or resetting a password",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/669",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/rehearsal-over-budget-look.md",
+      "summary": "Let the recovery rehearsal expect the first look at each budget",
+      "details": "The rehearsal starts the app on restored data, and the app's hourly job may note which categories are over budget before the rows are counted. The check now accepts those notes, for budgets that are not archived and for this month, and still refuses anything else.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "chore"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "5ce66322682b8ed05b1644daf39f888ab61fd55d",
+            "short_sha": "5ce6632",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/5ce66322682b8ed05b1644daf39f888ab61fd55d",
+            "authored_at": "2026-12-30T21:48:52Z",
+            "committed_at": "2026-12-30T21:48:52Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#666",
+            "title": "fix(ci): let the recovery rehearsal expect a started app's first look at each budget",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/666",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "5ce66322682b8ed05b1644daf39f888ab61fd55d",
+            "short_sha": "5ce6632",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/5ce66322682b8ed05b1644daf39f888ab61fd55d",
+            "authored_at": "2026-12-30T21:48:52Z",
+            "committed_at": "2026-12-30T21:48:52Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#666",
+            "title": "fix(ci): let the recovery rehearsal expect a started app's first look at each budget",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/666",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/sign-windows-downloads.md",
+      "summary": "Sign the Windows downloads",
+      "details": "With the repository variable `WINDOWS_DOWNLOAD_SIGNING_ENABLED` set to `true`, a release signs the Windows app, its installer and uninstaller, and the `openbudget` command for both kinds of Windows computer with Microsoft Artifact Signing. GitHub signs in to Azure without a stored password. If signing fails, the release gets no files rather than unsigned ones. It is off until the Azure account exists: see `docs/store/desktop-signing.md`.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "none",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "ci"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "8fc6488d49b548458d5831e3d883a27e6eeed8b9",
+            "short_sha": "8fc6488",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/8fc6488d49b548458d5831e3d883a27e6eeed8b9",
+            "authored_at": "2026-12-30T03:18:55Z",
+            "committed_at": "2026-12-30T03:18:55Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#656",
+            "title": "ci: sign the Windows downloads with Microsoft Artifact Signing",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/656",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "8fc6488d49b548458d5831e3d883a27e6eeed8b9",
+            "short_sha": "8fc6488",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/8fc6488d49b548458d5831e3d883a27e6eeed8b9",
+            "authored_at": "2026-12-30T03:18:55Z",
+            "committed_at": "2026-12-30T03:18:55Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#656",
+            "title": "ci: sign the Windows downloads with Microsoft Artifact Signing",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/656",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/skribble-choice-marks.md",
+      "summary": "Draw checkboxes with Skribble 0.6",
+      "details": "`leptoskit_skribble` is now 0.6.0 and `skribble_core` 0.3.0, which draw a small tick clear of the edge. The app drops its own copy of that tick and keeps its own edge colours, so a ticked box looks as it did but for a slightly steadier, slightly smaller tick.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "refactor"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "4bd64e0a57da6138177b5f63bd1c353dfc811750",
+            "short_sha": "4bd64e0",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/4bd64e0a57da6138177b5f63bd1c353dfc811750",
+            "authored_at": "2026-12-30T10:02:26Z",
+            "committed_at": "2026-12-30T10:02:26Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#661",
+            "title": "refactor(app): draw checkboxes with Skribble 0.6's own tick",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/661",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "4bd64e0a57da6138177b5f63bd1c353dfc811750",
+            "short_sha": "4bd64e0",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/4bd64e0a57da6138177b5f63bd1c353dfc811750",
+            "authored_at": "2026-12-30T10:02:26Z",
+            "committed_at": "2026-12-30T10:02:26Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#661",
+            "title": "refactor(app): draw checkboxes with Skribble 0.6's own tick",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/661",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/suggest-clear-tax-category.md",
+      "summary": "The Money guide suggests a tax category when it is clear",
+      "details": "Asked for the tax category of a payment such as \"Office supplies\", the Money guide often held back and asked for the receipt first. It now suggests the category and says which receipt or invoice to keep. Nothing changes until you apply the suggestion. When it is unclear what a payment was for, the guide still asks and suggests nothing.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "9365c1b99407f1b357e29b4e748ff1103bb98506",
+            "short_sha": "9365c1b",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/9365c1b99407f1b357e29b4e748ff1103bb98506",
+            "authored_at": "2026-12-30T04:49:14Z",
+            "committed_at": "2026-12-30T04:49:14Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#660",
+            "title": "fix: suggest a tax category when it is clear what a payment was for",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/660",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "9365c1b99407f1b357e29b4e748ff1103bb98506",
+            "short_sha": "9365c1b",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/9365c1b99407f1b357e29b4e748ff1103bb98506",
+            "authored_at": "2026-12-30T04:49:14Z",
+            "committed_at": "2026-12-30T04:49:14Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#660",
+            "title": "fix: suggest a tax category when it is clear what a payment was for",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/660",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/two-step-verification.md",
+      "summary": "Protect your account with a passkey or authenticator app",
+      "details": "In Account settings, choose **Manage verification** to turn on two-step verification. You can sign in directly with a passkey on supported devices, or use a passkey or authenticator code after a password, Apple or Google. Save your one-time recovery codes somewhere private in case you lose your device. Your sign-in stays the same until you add a method.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b34ec1822829648c561a1121786ac407b5297225",
+            "short_sha": "b34ec18",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b34ec1822829648c561a1121786ac407b5297225",
+            "authored_at": "2026-12-31T19:05:23Z",
+            "committed_at": "2026-12-31T19:05:23Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#672",
+            "title": "feat(auth): add optional passkey and authenticator verification",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/672",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "b34ec1822829648c561a1121786ac407b5297225",
+            "short_sha": "b34ec18",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/b34ec1822829648c561a1121786ac407b5297225",
+            "authored_at": "2026-12-31T19:05:23Z",
+            "committed_at": "2026-12-31T19:05:23Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#672",
+            "title": "feat(auth): add optional passkey and authenticator verification",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/672",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/two-years-of-bank-history.md",
+      "summary": "Import two years of bank history at once",
+      "details": "Import a bank CSV of up to 10,000 rows or 4 MB in one go, where it used to stop at 1,000 rows and 1 MB. Duplicates and the categories OpenBudget already knows are now looked up for the whole statement together, not one row at a time. You can watch a long import move along, and \"Remove these\" still takes out exactly the transactions it added.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "minor",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_feat"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "75b13317f4ad035b3ec6941bf4fca34f70036e42",
+            "short_sha": "75b1331",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/75b13317f4ad035b3ec6941bf4fca34f70036e42",
+            "authored_at": "2027-01-02T06:29:34Z",
+            "committed_at": "2027-01-02T06:29:34Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#674",
+            "title": "feat(register): import two years of bank history at once",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/674",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "75b13317f4ad035b3ec6941bf4fca34f70036e42",
+            "short_sha": "75b1331",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/75b13317f4ad035b3ec6941bf4fca34f70036e42",
+            "authored_at": "2027-01-02T06:29:34Z",
+            "committed_at": "2027-01-02T06:29:34Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#674",
+            "title": "feat(register): import two years of bank history at once",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/674",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    },
+    {
+      "path": ".changeset/whats-new-in-settings.md",
+      "summary": "OpenBudget goes straight to your screen after an update",
+      "details": "You can sign in, follow a link or get back to your budget without closing release notes first. Open **What's new** in Settings whenever you're ready. The action shows the new version until you read it.",
+      "targets": [
+        {
+          "id": "openbudget",
+          "kind": "group",
+          "bump": "patch",
+          "origin": "direct-change",
+          "evidence_refs": [],
+          "change_type": "user_fix"
+        }
+      ],
+      "context": {
+        "provider": "github",
+        "host": "github.com",
+        "capabilities": {
+          "commit_web_urls": true,
+          "actor_profiles": true,
+          "review_request_lookup": true,
+          "related_issues": true,
+          "issue_comments": true
+        },
+        "introduced": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "4534d18d80a28e065ffd4ad612280ec256dbc2d1",
+            "short_sha": "4534d18",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/4534d18d80a28e065ffd4ad612280ec256dbc2d1",
+            "authored_at": "2026-12-31T15:39:21Z",
+            "committed_at": "2026-12-31T15:39:21Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#671",
+            "title": "fix(app): keep What’s new in Settings after an update",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/671",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "last_updated": {
+          "actor": {
+            "provider": "github",
+            "host": "github.com",
+            "id": null,
+            "login": "ifiokjr",
+            "display_name": "ifiokjr",
+            "url": "https://github.com/ifiokjr",
+            "source": "review_request_author"
+          },
+          "commit": {
+            "provider": "github",
+            "host": "github.com",
+            "sha": "4534d18d80a28e065ffd4ad612280ec256dbc2d1",
+            "short_sha": "4534d18",
+            "url": "https://github.com/openbudgetfun/openbudget/commit/4534d18d80a28e065ffd4ad612280ec256dbc2d1",
+            "authored_at": "2026-12-31T15:39:21Z",
+            "committed_at": "2026-12-31T15:39:21Z",
+            "author_name": "Ifiok Jr.",
+            "author_email": "1160934+ifiokjr@users.noreply.github.com"
+          },
+          "review_request": {
+            "provider": "github",
+            "host": "github.com",
+            "kind": "pull_request",
+            "id": "#671",
+            "title": "fix(app): keep What’s new in Settings after an update",
+            "url": "https://github.com/openbudgetfun/openbudget/pull/671",
+            "author": {
+              "provider": "github",
+              "host": "github.com",
+              "id": null,
+              "login": "ifiokjr",
+              "display_name": "ifiokjr",
+              "url": "https://github.com/ifiokjr",
+              "source": "review_request_author"
+            }
+          }
+        },
+        "related_issues": []
+      }
+    }
+  ],
+  "changelogs": [
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "default",
+      "stream": "default",
+      "path": "CHANGELOG.md",
+      "format": "keep_a_changelog",
+      "notes": {
+        "title": "[1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "Features",
+            "collapsed": false,
+            "entries": [
+              "- **Decide what is worth telling people.** The server now works out when a bill or a fine is coming up, an envelope went over, transactions wait to be sorted, a bank connection stopped, someone was invited or joined, or it is time for a weekly review. Each person has a switch for each kind, and nobody is told the same thing twice. Nothing is shown or sent yet: the settings and the inbox come next.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #665](https://github.com/openbudgetfun/openbudget/pull/665)"
+            ]
+          },
+          {
+            "title": "Refactoring",
+            "collapsed": false,
+            "entries": [
+              "- **Draw checkboxes with Skribble 0.6.** `leptoskit_skribble` is now 0.6.0 and `skribble_core` 0.3.0, which draw a small tick clear of the edge. The app drops its own copy of that tick and keeps its own edge colours, so a ticked box looks as it did but for a slightly steadier, slightly smaller tick.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #661](https://github.com/openbudgetfun/openbudget/pull/661)"
+            ]
+          },
+          {
+            "title": "Testing",
+            "collapsed": false,
+            "entries": [
+              "- **Ask the outside-app eval which item is meant.** The eval now also changes the only payment that fits, changes \"the latest\" of many, and asks for a new amount on \"my savings goal\" when there are two. The first two have to be done without a question, the third has to be asked about.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #655](https://github.com/openbudgetfun/openbudget/pull/655)"
+            ]
+          },
+          {
+            "title": "Maintenance",
+            "collapsed": false,
+            "entries": [
+              "- **Keep recurring and Money Guide tests stable across calendar changes.** The recurring test now checks the salary label for the month it lands in. Company tax replays use the fixture’s 2026 date so a later host year cannot prevent the guide from reading the requested reports. The coral colour keeps the same RGB value with an unambiguous Rust literal.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #675](https://github.com/openbudgetfun/openbudget/pull/675)",
+              "- **Declare the Apple push key references.** `monosecret.toml` has an isolated `push` profile naming the three 1Password references for LeptosKit Cloud's Apple push key. Nothing reads it yet: OpenBudget does not send push notifications.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #662](https://github.com/openbudgetfun/openbudget/pull/662)",
+              "- **Say why a signed iPhone build failed.** The `ios-store` workflow now names the reason a signed build failed instead of only saying that it did. It prints recognised errors made of an allow-listed set of words, masks everything else, and still never prints or uploads the raw build log. The iOS store tests now run in CI.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #663](https://github.com/openbudgetfun/openbudget/pull/663)",
+              "- **Run the iOS store tests on a Mac.** The iOS store tests now run with the older Bash that macOS ships, and the report of a failed signed build keeps a few more of Xcode's own words.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #664](https://github.com/openbudgetfun/openbudget/pull/664)",
+              "- **Let the recovery rehearsal expect the first look at each budget.** The rehearsal starts the app on restored data, and the app's hourly job may note which categories are over budget before the rows are counted. The check now accepts those notes, for budgets that are not archived and for this month, and still refuses anything else.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #666](https://github.com/openbudgetfun/openbudget/pull/666)"
+            ]
+          },
+          {
+            "title": "Continuous integration",
+            "collapsed": false,
+            "entries": [
+              "- **Sign the Windows downloads.** With the repository variable `WINDOWS_DOWNLOAD_SIGNING_ENABLED` set to `true`, a release signs the Windows app, its installer and uninstaller, and the `openbudget` command for both kinds of Windows computer with Microsoft Artifact Signing. GitHub signs in to Azure without a stored password. If signing fails, the release gets no files rather than unsigned ones. It is off until the Azure account exists: see `docs/store/desktop-signing.md`.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #656](https://github.com/openbudgetfun/openbudget/pull/656)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)\n\nGrouped release for `openbudget`.\n\n### Features\n\n- **Decide what is worth telling people.** The server now works out when a bill or a fine is coming up, an envelope went over, transactions wait to be sorted, a bank connection stopped, someone was invited or joined, or it is time for a weekly review. Each person has a switch for each kind, and nobody is told the same thing twice. Nothing is shown or sent yet: the settings and the inbox come next.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #665](https://github.com/openbudgetfun/openbudget/pull/665)\n\n### Refactoring\n\n- **Draw checkboxes with Skribble 0.6.** `leptoskit_skribble` is now 0.6.0 and `skribble_core` 0.3.0, which draw a small tick clear of the edge. The app drops its own copy of that tick and keeps its own edge colours, so a ticked box looks as it did but for a slightly steadier, slightly smaller tick.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #661](https://github.com/openbudgetfun/openbudget/pull/661)\n\n### Testing\n\n- **Ask the outside-app eval which item is meant.** The eval now also changes the only payment that fits, changes \"the latest\" of many, and asks for a new amount on \"my savings goal\" when there are two. The first two have to be done without a question, the third has to be asked about.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #655](https://github.com/openbudgetfun/openbudget/pull/655)\n\n### Maintenance\n\n- **Keep recurring and Money Guide tests stable across calendar changes.** The recurring test now checks the salary label for the month it lands in. Company tax replays use the fixture’s 2026 date so a later host year cannot prevent the guide from reading the requested reports. The coral colour keeps the same RGB value with an unambiguous Rust literal.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #675](https://github.com/openbudgetfun/openbudget/pull/675)\n- **Declare the Apple push key references.** `monosecret.toml` has an isolated `push` profile naming the three 1Password references for LeptosKit Cloud's Apple push key. Nothing reads it yet: OpenBudget does not send push notifications.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #662](https://github.com/openbudgetfun/openbudget/pull/662)\n- **Say why a signed iPhone build failed.** The `ios-store` workflow now names the reason a signed build failed instead of only saying that it did. It prints recognised errors made of an allow-listed set of words, masks everything else, and still never prints or uploads the raw build log. The iOS store tests now run in CI.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #663](https://github.com/openbudgetfun/openbudget/pull/663)\n- **Run the iOS store tests on a Mac.** The iOS store tests now run with the older Bash that macOS ships, and the report of a failed signed build keeps a few more of Xcode's own words.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #664](https://github.com/openbudgetfun/openbudget/pull/664)\n- **Let the recovery rehearsal expect the first look at each budget.** The rehearsal starts the app on restored data, and the app's hourly job may note which categories are over budget before the rows are counted. The check now accepts those notes, for budgets that are not archived and for this month, and still refuses anything else.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #666](https://github.com/openbudgetfun/openbudget/pull/666)\n\n### Continuous integration\n\n- **Sign the Windows downloads.** With the repository variable `WINDOWS_DOWNLOAD_SIGNING_ENABLED` set to `true`, a release signs the Windows app, its installer and uninstaller, and the `openbudget` command for both kinds of Windows computer with Microsoft Artifact Signing. GitHub signs in to Azure without a stored password. If signing fails, the release gets no files rather than unsigned ones. It is off until the Azure account exists: see `docs/store/desktop-signing.md`.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #656](https://github.com/openbudgetfun/openbudget/pull/656)"
+    },
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "user",
+      "stream": "user",
+      "path": "WHATS_NEW.md",
+      "format": "monochange",
+      "notes": {
+        "title": "[1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "New",
+            "collapsed": false,
+            "entries": [
+              "#### Sort your payments like the day's post\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #654](https://github.com/openbudgetfun/openbudget/pull/654)\n\nPayments with no envelope now wait in one place, as a pile of letters: one for each payee, with what they came to and the latest few. \"Always Groceries\" puts them all in Groceries and sends later ones there too. \"Just these 14\" moves only those. When OpenBudget is only guessing, from a similar name or the bank's own category, \"Just these\" comes first, and you can always choose another envelope or leave a letter for later.\n\nUndo is under the letter after every press, and it takes back the rule as well. The arrow keys turn the letters, Enter files the one in front of you and U undoes.\n\n\"Already sorted\" shows what was put away without you picking each envelope, and whether your rule, your earlier choices or your AI put it there. Take back any pile that is wrong.\n\nThe Plan says how many letters wait, and says nothing when there are none. You can also get there from More, and from \"Uncategorised\" in an account's list.",
+              "- **See what is new, and pick what you hear about.** A bell at the top of the app shows how many notifications are new. They tell you when a bill or a fine is coming up, a category went over budget, transactions wait to be sorted, a bank connection stopped, or someone shared a budget with you. Open one to go straight to it, or mark them all as read. Each kind has its own switch under Notifications. They never include amounts, and nothing is sent to your phone or browser yet.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #667](https://github.com/openbudgetfun/openbudget/pull/667)",
+              "- **Protect your account with a passkey or authenticator app.** In Account settings, choose **Manage verification** to turn on two-step verification. You can sign in directly with a passkey on supported devices, or use a passkey or authenticator code after a password, Apple or Google. Save your one-time recovery codes somewhere private in case you lose your device. Your sign-in stays the same until you add a method.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #672](https://github.com/openbudgetfun/openbudget/pull/672)",
+              "- **Import two years of bank history at once.** Import a bank CSV of up to 10,000 rows or 4 MB in one go, where it used to stop at 1,000 rows and 1 MB. Duplicates and the categories OpenBudget already knows are now looked up for the whole statement together, not one row at a time. You can watch a long import move along, and \"Remove these\" still takes out exactly the transactions it added.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #674](https://github.com/openbudgetfun/openbudget/pull/674)"
+            ]
+          },
+          {
+            "title": "Fixed",
+            "collapsed": false,
+            "entries": [
+              "- **Find Account settings faster.** Open Account settings just above Sign out in the sidebar, even when it’s collapsed. On a phone, tap More and look at the top of the page. You can check who’s signed in, change your password or export your budgets there.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #670](https://github.com/openbudgetfun/openbudget/pull/670)",
+              "- **Open your first reports together.** Net worth and crypto breakdown could fail to load when you opened them together for the first time. Both now use the same saved reporting currency, even if you later delete your first budget.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #673](https://github.com/openbudgetfun/openbudget/pull/673)",
+              "- **Large text stays on the page.** With large text on a phone, some words ran out of their box or off the screen, and on the Plan the names of your categories could disappear. Now the words on Plan, Accounts, Reflect and More wrap, or move to a line of their own. Nothing changes at the usual text size.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #659](https://github.com/openbudgetfun/openbudget/pull/659)",
+              "- **The bars at the top and bottom of a phone hold large text.** With large text, \"Hide amounts\" covered your budget's name, and the names under the icons at the bottom ran together. Now the action moves to its own line, and at the bottom the page you are on keeps its name while the rest show their icons.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #657](https://github.com/openbudgetfun/openbudget/pull/657)",
+              "- **Sign in after changing your password.** OpenBudget now signs you in after it confirms that you reset your password or added one for the first time. If the connection drops or your code no longer works, you can try signing in with your new password or request a fresh code.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #669](https://github.com/openbudgetfun/openbudget/pull/669)",
+              "- **The Money guide suggests a tax category when it is clear.** Asked for the tax category of a payment such as \"Office supplies\", the Money guide often held back and asked for the receipt first. It now suggests the category and says which receipt or invoice to keep. Nothing changes until you apply the suggestion. When it is unclear what a payment was for, the guide still asks and suggests nothing.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #660](https://github.com/openbudgetfun/openbudget/pull/660)",
+              "- **OpenBudget goes straight to your screen after an update.** You can sign in, follow a link or get back to your budget without closing release notes first. Open **What's new** in Settings whenever you're ready. The action shows the new version until you read it.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #671](https://github.com/openbudgetfun/openbudget/pull/671)"
+            ]
+          }
+        ]
+      },
+      "rendered": "## [1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)\n\nGrouped release for `openbudget`.\n\n### New\n\n#### Sort your payments like the day's post\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #654](https://github.com/openbudgetfun/openbudget/pull/654)\n\nPayments with no envelope now wait in one place, as a pile of letters: one for each payee, with what they came to and the latest few. \"Always Groceries\" puts them all in Groceries and sends later ones there too. \"Just these 14\" moves only those. When OpenBudget is only guessing, from a similar name or the bank's own category, \"Just these\" comes first, and you can always choose another envelope or leave a letter for later.\n\nUndo is under the letter after every press, and it takes back the rule as well. The arrow keys turn the letters, Enter files the one in front of you and U undoes.\n\n\"Already sorted\" shows what was put away without you picking each envelope, and whether your rule, your earlier choices or your AI put it there. Take back any pile that is wrong.\n\nThe Plan says how many letters wait, and says nothing when there are none. You can also get there from More, and from \"Uncategorised\" in an account's list.\n\n- **See what is new, and pick what you hear about.** A bell at the top of the app shows how many notifications are new. They tell you when a bill or a fine is coming up, a category went over budget, transactions wait to be sorted, a bank connection stopped, or someone shared a budget with you. Open one to go straight to it, or mark them all as read. Each kind has its own switch under Notifications. They never include amounts, and nothing is sent to your phone or browser yet.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #667](https://github.com/openbudgetfun/openbudget/pull/667)\n- **Protect your account with a passkey or authenticator app.** In Account settings, choose **Manage verification** to turn on two-step verification. You can sign in directly with a passkey on supported devices, or use a passkey or authenticator code after a password, Apple or Google. Save your one-time recovery codes somewhere private in case you lose your device. Your sign-in stays the same until you add a method.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #672](https://github.com/openbudgetfun/openbudget/pull/672)\n- **Import two years of bank history at once.** Import a bank CSV of up to 10,000 rows or 4 MB in one go, where it used to stop at 1,000 rows and 1 MB. Duplicates and the categories OpenBudget already knows are now looked up for the whole statement together, not one row at a time. You can watch a long import move along, and \"Remove these\" still takes out exactly the transactions it added.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #674](https://github.com/openbudgetfun/openbudget/pull/674)\n\n### Fixed\n\n- **Find Account settings faster.** Open Account settings just above Sign out in the sidebar, even when it’s collapsed. On a phone, tap More and look at the top of the page. You can check who’s signed in, change your password or export your budgets there.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #670](https://github.com/openbudgetfun/openbudget/pull/670)\n- **Open your first reports together.** Net worth and crypto breakdown could fail to load when you opened them together for the first time. Both now use the same saved reporting currency, even if you later delete your first budget.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #673](https://github.com/openbudgetfun/openbudget/pull/673)\n- **Large text stays on the page.** With large text on a phone, some words ran out of their box or off the screen, and on the Plan the names of your categories could disappear. Now the words on Plan, Accounts, Reflect and More wrap, or move to a line of their own. Nothing changes at the usual text size.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #659](https://github.com/openbudgetfun/openbudget/pull/659)\n- **The bars at the top and bottom of a phone hold large text.** With large text, \"Hide amounts\" covered your budget's name, and the names under the icons at the bottom ran together. Now the action moves to its own line, and at the bottom the page you are on keeps its name while the rest show their icons.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #657](https://github.com/openbudgetfun/openbudget/pull/657)\n- **Sign in after changing your password.** OpenBudget now signs you in after it confirms that you reset your password or added one for the first time. If the connection drops or your code no longer works, you can try signing in with your new password or request a fresh code.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #669](https://github.com/openbudgetfun/openbudget/pull/669)\n- **The Money guide suggests a tax category when it is clear.** Asked for the tax category of a payment such as \"Office supplies\", the Money guide often held back and asked for the receipt first. It now suggests the category and says which receipt or invoice to keep. Nothing changes until you apply the suggestion. When it is unclear what a payment was for, the guide still asks and suggests nothing.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #660](https://github.com/openbudgetfun/openbudget/pull/660)\n- **OpenBudget goes straight to your screen after an update.** You can sign in, follow a link or get back to your budget without closing release notes first. Open **What's new** in Settings whenever you're ready. The action shows the new version until you read it.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #671](https://github.com/openbudgetfun/openbudget/pull/671)"
+    },
+    {
+      "owner_id": "openbudget",
+      "owner_kind": "group",
+      "output": "user_app",
+      "stream": "user",
+      "path": "docs/release-notes/1.5.0.json",
+      "format": "json",
+      "notes": {
+        "title": "[1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)",
+        "summary": [
+          "Grouped release for `openbudget`."
+        ],
+        "sections": [
+          {
+            "title": "New",
+            "collapsed": false,
+            "entries": [
+              "#### Sort your payments like the day's post\n\n_Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #654](https://github.com/openbudgetfun/openbudget/pull/654)\n\nPayments with no envelope now wait in one place, as a pile of letters: one for each payee, with what they came to and the latest few. \"Always Groceries\" puts them all in Groceries and sends later ones there too. \"Just these 14\" moves only those. When OpenBudget is only guessing, from a similar name or the bank's own category, \"Just these\" comes first, and you can always choose another envelope or leave a letter for later.\n\nUndo is under the letter after every press, and it takes back the rule as well. The arrow keys turn the letters, Enter files the one in front of you and U undoes.\n\n\"Already sorted\" shows what was put away without you picking each envelope, and whether your rule, your earlier choices or your AI put it there. Take back any pile that is wrong.\n\nThe Plan says how many letters wait, and says nothing when there are none. You can also get there from More, and from \"Uncategorised\" in an account's list.",
+              "- **See what is new, and pick what you hear about.** A bell at the top of the app shows how many notifications are new. They tell you when a bill or a fine is coming up, a category went over budget, transactions wait to be sorted, a bank connection stopped, or someone shared a budget with you. Open one to go straight to it, or mark them all as read. Each kind has its own switch under Notifications. They never include amounts, and nothing is sent to your phone or browser yet.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #667](https://github.com/openbudgetfun/openbudget/pull/667)",
+              "- **Protect your account with a passkey or authenticator app.** In Account settings, choose **Manage verification** to turn on two-step verification. You can sign in directly with a passkey on supported devices, or use a passkey or authenticator code after a password, Apple or Google. Save your one-time recovery codes somewhere private in case you lose your device. Your sign-in stays the same until you add a method.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #672](https://github.com/openbudgetfun/openbudget/pull/672)",
+              "- **Import two years of bank history at once.** Import a bank CSV of up to 10,000 rows or 4 MB in one go, where it used to stop at 1,000 rows and 1 MB. Duplicates and the categories OpenBudget already knows are now looked up for the whole statement together, not one row at a time. You can watch a long import move along, and \"Remove these\" still takes out exactly the transactions it added.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #674](https://github.com/openbudgetfun/openbudget/pull/674)"
+            ]
+          },
+          {
+            "title": "Fixed",
+            "collapsed": false,
+            "entries": [
+              "- **Find Account settings faster.** Open Account settings just above Sign out in the sidebar, even when it’s collapsed. On a phone, tap More and look at the top of the page. You can check who’s signed in, change your password or export your budgets there.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #670](https://github.com/openbudgetfun/openbudget/pull/670)",
+              "- **Open your first reports together.** Net worth and crypto breakdown could fail to load when you opened them together for the first time. Both now use the same saved reporting currency, even if you later delete your first budget.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #673](https://github.com/openbudgetfun/openbudget/pull/673)",
+              "- **Large text stays on the page.** With large text on a phone, some words ran out of their box or off the screen, and on the Plan the names of your categories could disappear. Now the words on Plan, Accounts, Reflect and More wrap, or move to a line of their own. Nothing changes at the usual text size.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #659](https://github.com/openbudgetfun/openbudget/pull/659)",
+              "- **The bars at the top and bottom of a phone hold large text.** With large text, \"Hide amounts\" covered your budget's name, and the names under the icons at the bottom ran together. Now the action moves to its own line, and at the bottom the page you are on keeps its name while the rest show their icons.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #657](https://github.com/openbudgetfun/openbudget/pull/657)",
+              "- **Sign in after changing your password.** OpenBudget now signs you in after it confirms that you reset your password or added one for the first time. If the connection drops or your code no longer works, you can try signing in with your new password or request a fresh code.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #669](https://github.com/openbudgetfun/openbudget/pull/669)",
+              "- **The Money guide suggests a tax category when it is clear.** Asked for the tax category of a payment such as \"Office supplies\", the Money guide often held back and asked for the receipt first. It now suggests the category and says which receipt or invoice to keep. Nothing changes until you apply the suggestion. When it is unclear what a payment was for, the guide still asks and suggests nothing.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #660](https://github.com/openbudgetfun/openbudget/pull/660)",
+              "- **OpenBudget goes straight to your screen after an update.** You can sign in, follow a link or get back to your budget without closing release notes first. Open **What's new** in Settings whenever you're ready. The action shows the new version until you read it.\n  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #671](https://github.com/openbudgetfun/openbudget/pull/671)"
+            ]
+          }
+        ]
+      },
+      "rendered": "{\n  \"title\": \"[1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)\",\n  \"summary\": [\n    \"Grouped release for `openbudget`.\"\n  ],\n  \"sections\": [\n    {\n      \"title\": \"New\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Sort your payments like the day's post\",\n          \"details_markdown\": \"Payments with no envelope now wait in one place, as a pile of letters: one for each payee, with what they came to and the latest few. \\\"Always Groceries\\\" puts them all in Groceries and sends later ones there too. \\\"Just these 14\\\" moves only those. When OpenBudget is only guessing, from a similar name or the bank's own category, \\\"Just these\\\" comes first, and you can always choose another envelope or leave a letter for later.\\n\\nUndo is under the letter after every press, and it takes back the rule as well. The arrow keys turn the letters, Enter files the one in front of you and U undoes.\\n\\n\\\"Already sorted\\\" shows what was put away without you picking each envelope, and whether your rule, your earlier choices or your AI put it there. Take back any pile that is wrong.\\n\\nThe Plan says how many letters wait, and says nothing when there are none. You can also get there from More, and from \\\"Uncategorised\\\" in an account's list.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"expanded\",\n          \"provenance\": {\n            \"source_path\": \".changeset/days-post.md\",\n            \"changeset_path\": \".changeset/days-post.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #654\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/654\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"5cecb32\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/5cecb321ea7faf2e2420d846809a6045e0ea9f19\"\n            }\n          }\n        },\n        {\n          \"summary\": \"See what is new, and pick what you hear about\",\n          \"details_markdown\": \"A bell at the top of the app shows how many notifications are new. They tell you when a bill or a fine is coming up, a category went over budget, transactions wait to be sorted, a bank connection stopped, or someone shared a budget with you. Open one to go straight to it, or mark them all as read. Each kind has its own switch under Notifications. They never include amounts, and nothing is sent to your phone or browser yet.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/notification-inbox.md\",\n            \"changeset_path\": \".changeset/notification-inbox.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #667\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/667\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"330a9a5\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/330a9a53464493f63a3bd19e3cbc65a48374663f\"\n            },\n            \"last_updated_commit\": {\n              \"label\": \"0a6fa02\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/0a6fa02d1b9f7a52802f85c110daa27cca3ec59d\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Protect your account with a passkey or authenticator app\",\n          \"details_markdown\": \"In Account settings, choose **Manage verification** to turn on two-step verification. You can sign in directly with a passkey on supported devices, or use a passkey or authenticator code after a password, Apple or Google. Save your one-time recovery codes somewhere private in case you lose your device. Your sign-in stays the same until you add a method.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/two-step-verification.md\",\n            \"changeset_path\": \".changeset/two-step-verification.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #672\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/672\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"b34ec18\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/b34ec1822829648c561a1121786ac407b5297225\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Import two years of bank history at once\",\n          \"details_markdown\": \"Import a bank CSV of up to 10,000 rows or 4 MB in one go, where it used to stop at 1,000 rows and 1 MB. Duplicates and the categories OpenBudget already knows are now looked up for the whole statement together, not one row at a time. You can watch a long import move along, and \\\"Remove these\\\" still takes out exactly the transactions it added.\",\n          \"change_type\": \"user_feat\",\n          \"bump\": \"minor\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/two-years-of-bank-history.md\",\n            \"changeset_path\": \".changeset/two-years-of-bank-history.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #674\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/674\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"75b1331\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/75b13317f4ad035b3ec6941bf4fca34f70036e42\"\n            }\n          }\n        }\n      ]\n    },\n    {\n      \"title\": \"Fixed\",\n      \"collapsed\": false,\n      \"entries\": [\n        {\n          \"summary\": \"Find Account settings faster\",\n          \"details_markdown\": \"Open Account settings just above Sign out in the sidebar, even when it’s collapsed. On a phone, tap More and look at the top of the page. You can check who’s signed in, change your password or export your budgets there.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/direct-account-settings.md\",\n            \"changeset_path\": \".changeset/direct-account-settings.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #670\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/670\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"27d21b7\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/27d21b76aee1416c2b1bcaec39f3379109f6fde2\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Open your first reports together\",\n          \"details_markdown\": \"Net worth and crypto breakdown could fail to load when you opened them together for the first time. Both now use the same saved reporting currency, even if you later delete your first budget.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/first-report-currency.md\",\n            \"changeset_path\": \".changeset/first-report-currency.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #673\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/673\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"2051bfd\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/2051bfd6e56428fd40def8152b5473eeb5cedc10\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Large text stays on the page\",\n          \"details_markdown\": \"With large text on a phone, some words ran out of their box or off the screen, and on the Plan the names of your categories could disappear. Now the words on Plan, Accounts, Reflect and More wrap, or move to a line of their own. Nothing changes at the usual text size.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/large-text-pages.md\",\n            \"changeset_path\": \".changeset/large-text-pages.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #659\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/659\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"159f8e4\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/159f8e46b4f7105449099c9e13586addbe7a91c0\"\n            }\n          }\n        },\n        {\n          \"summary\": \"The bars at the top and bottom of a phone hold large text\",\n          \"details_markdown\": \"With large text, \\\"Hide amounts\\\" covered your budget's name, and the names under the icons at the bottom ran together. Now the action moves to its own line, and at the bottom the page you are on keeps its name while the rest show their icons.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/large-text-phone-bars.md\",\n            \"changeset_path\": \".changeset/large-text-phone-bars.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #657\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/657\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"e3a7591\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/e3a7591c2a4e576338499c867829a69a72555604\"\n            }\n          }\n        },\n        {\n          \"summary\": \"Sign in after changing your password\",\n          \"details_markdown\": \"OpenBudget now signs you in after it confirms that you reset your password or added one for the first time. If the connection drops or your code no longer works, you can try signing in with your new password or request a fresh code.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/password-reset-completion.md\",\n            \"changeset_path\": \".changeset/password-reset-completion.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #669\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/669\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"c70eab9\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/c70eab97d356f3f75bdea50ca5436012e4005691\"\n            }\n          }\n        },\n        {\n          \"summary\": \"The Money guide suggests a tax category when it is clear\",\n          \"details_markdown\": \"Asked for the tax category of a payment such as \\\"Office supplies\\\", the Money guide often held back and asked for the receipt first. It now suggests the category and says which receipt or invoice to keep. Nothing changes until you apply the suggestion. When it is unclear what a payment was for, the guide still asks and suggests nothing.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/suggest-clear-tax-category.md\",\n            \"changeset_path\": \".changeset/suggest-clear-tax-category.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #660\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/660\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"9365c1b\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/9365c1b99407f1b357e29b4e748ff1103bb98506\"\n            }\n          }\n        },\n        {\n          \"summary\": \"OpenBudget goes straight to your screen after an update\",\n          \"details_markdown\": \"You can sign in, follow a link or get back to your budget without closing release notes first. Open **What's new** in Settings whenever you're ready. The action shows the new version until you read it.\",\n          \"change_type\": \"user_fix\",\n          \"bump\": \"patch\",\n          \"stream\": \"user\",\n          \"style\": \"compact\",\n          \"provenance\": {\n            \"source_path\": \".changeset/whats-new-in-settings.md\",\n            \"changeset_path\": \".changeset/whats-new-in-settings.md\",\n            \"change_owner\": {\n              \"label\": \"@ifiokjr\",\n              \"url\": \"https://github.com/ifiokjr\"\n            },\n            \"review_request\": {\n              \"label\": \"PR #671\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/pull/671\"\n            },\n            \"introduced_commit\": {\n              \"label\": \"4534d18\",\n              \"url\": \"https://github.com/openbudgetfun/openbudget/commit/4534d18d80a28e065ffd4ad612280ec256dbc2d1\"\n            }\n          }\n        }\n      ]\n    }\n  ]\n}"
+    }
+  ],
+  "values": {
+    "openbudget_kit.build": "8"
+  },
+  "label_inputs": {
+    "date": "2027-01-02",
+    "time": "080315",
+    "of_month": 1,
+    "of_quarter": 1,
+    "of_year": 1
+  },
+  "provider": {
+    "kind": "github",
+    "owner": "openbudgetfun",
+    "repo": "openbudget",
+    "host": null
+  }
+}
