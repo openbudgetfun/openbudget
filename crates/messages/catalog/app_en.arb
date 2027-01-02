@@ -3152,6 +3152,67 @@
   "registerFxReset": "Use the stored rate",
   "registerFxSet": "Set rate",
   "registerHideReconciled": "Hide reconciled",
+  "registerImportErrorsMore": "{count, plural, =1{1 more row could not be read.} other{{count} more rows could not be read.}}",
+  "@registerImportErrorsMore": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "registerImportFileFailed": "Could not open the CSV file. Any pasted text is kept. Choose a file up to {size}, or paste its contents.",
+  "@registerImportFileFailed": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "registerImportFormat": "Reads CSV with a header row: a date, a payee or description, and an amount or money in and out columns. Up to {rows} rows or {size} at a time, which fits two years of most accounts.",
+  "@registerImportFormat": {
+    "placeholders": {
+      "rows": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "registerImportRemoving": "Removing {done} of {total}…",
+  "@registerImportRemoving": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "registerImportShowMore": "Show more rows",
+  "registerImportShown": "Showing the first {shown} of {total} rows. Import includes the rest.",
+  "@registerImportShown": {
+    "placeholders": {
+      "shown": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "registerImportTooLong": "This is over {rows} rows or {size}, the most one import takes. Export it in shorter periods and import them one at a time.",
+  "@registerImportTooLong": {
+    "placeholders": {
+      "rows": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "registerRestoredMany": "Restored as new transactions.",
   "registerResultCount": "{count, plural, =1{1 result} other{{count} results}}",
   "@registerResultCount": {

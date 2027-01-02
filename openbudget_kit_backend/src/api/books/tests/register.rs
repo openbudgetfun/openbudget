@@ -317,10 +317,10 @@ async fn statement_ties_out_after_missing_line_and_duplicate_resolved_body() {
 	let first = r
 		.tx("importRows", json!({"accountId":f.a,"rows":[known]}))
 		.await;
-	assert_eq!(
-		first,
-		json!({"insertedCount":1,"skippedDuplicateCount":0,"errors":[]})
-	);
+	assert_eq!(first["insertedCount"], 1);
+	assert_eq!(first["skippedDuplicateCount"], 0);
+	assert_eq!(first["errors"], json!([]));
+	assert_eq!(first["inserted"].as_array().unwrap().len(), 1);
 	let find = |rows: Vec<Value>, external: &str| {
 		rows.into_iter()
 			.find(|row| row["transaction"]["externalId"] == external)
@@ -353,10 +353,10 @@ async fn statement_ties_out_after_missing_line_and_duplicate_resolved_body() {
 			json!({"accountId":f.a,"rows":[known,missing,duplicate]}),
 		)
 		.await;
-	assert_eq!(
-		retry,
-		json!({"insertedCount":2,"skippedDuplicateCount":1,"errors":[]})
-	);
+	assert_eq!(retry["insertedCount"], 2);
+	assert_eq!(retry["skippedDuplicateCount"], 1);
+	assert_eq!(retry["errors"], json!([]));
+	assert_eq!(retry["inserted"].as_array().unwrap().len(), 2);
 	let fee = find(r.rows().await, "statement-02");
 	let double = find(r.rows().await, "overlap-01");
 	assert_eq!(

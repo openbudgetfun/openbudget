@@ -7,6 +7,24 @@ use sha2::Digest;
 use openbudget_db::Table;
 use sha2::Sha256;
 
+/// The most rows one import, or one review of them, accepts.
+pub(super) const MAX_ROWS: usize = openbudget_api::MAX_IMPORT_ROWS;
+
+/// What earlier rows of one import looked up. A statement names the same few
+/// payees again and again.
+#[derive(Default)]
+struct Known {
+	payees: HashMap<String, Id<Payee>>,
+	/// The envelope each payee's rule files it under, once checked.
+	rules: HashMap<Id<Payee>, Option<Id<Envelope>>>,
+	/// Chosen envelopes that belong to the budget.
+	envelopes: HashSet<Id<Envelope>>,
+}
+
+/// The identifier a row is stored under. One without its own takes it from
+/// its day, amount and description, and from how many rows of the statement
+/// before it share all three: `occurrence` when the statement arrives in
+/// several imports, and otherwise the count within this one.
 fn external(v: &Value, counts: &mut HashMap<String, usize>) -> Result<String> {
 	let raw = v["date"].as_str().unwrap_or_default();
 	let key = format!(
@@ -16,7 +34,14 @@ fn external(v: &Value, counts: &mut HashMap<String, usize>) -> Result<String> {
 		v["description"].as_str().unwrap_or_default()
 	);
 	let count = counts.entry(key.clone()).or_default();
-	let ordinal = *count;
+	let ordinal = if v["occurrence"].is_null() {
+		*count
+	} else {
+		v["occurrence"]
+			.as_u64()
+			.and_then(|n| usize::try_from(n).ok())
+			.ok_or_else(|| invalid("occurrence must be a whole number"))?
+	};
 	*count += 1;
 	if v["externalId"].is_null() {
 		return Ok(format!(
@@ -36,6 +61,14 @@ fn external(v: &Value, counts: &mut HashMap<String, usize>) -> Result<String> {
 	}
 	Ok(s.into())
 }
+/// The payee a row names, if it names one.
+fn payee_name(v: &Value) -> Option<&str> {
+	v["payeeName"]
+		.as_str()
+		.map(str::trim)
+		.filter(|name| !name.is_empty())
+}
+
 impl Register {
 	pub(super) async fn reconcile(&mut self, v: &Value) -> Result<Value> {
 		self.reconcile_but(v, &[]).await
@@ -135,6 +168,7 @@ impl Register {
 		&self,
 		a: &Account,
 		v: &Value,
+		known: &mut Known,
 	) -> Result<(NewTransaction, Option<Id<Envelope>>)> {
 		let e = self.book(a.entity_id)?;
 		let n = safe(number(v, "amountMinor")?.into(), "amountMinor")?;
@@ -148,19 +182,39 @@ impl Register {
 		let mut input = new_header(a, date, n, price, &Value::Null)?;
 		input.description = string(v, "description").unwrap_or_default();
 		input.memo = string(v, "memo");
-		let mut env = None;
-		if let Some(name) = v["payeeName"]
-			.as_str()
-			.map(str::trim)
-			.filter(|n| !n.is_empty())
-			&& let Some(p) = self.named(e.id, name).await?
-		{
-			input.payee_id = Some(p.id);
-			if a.on_budget && n < 0 {
-				env = self.matching(e.id, p.id).await?;
-				if let Some(k) = env {
-					self.ensure_envelope(e.id, k).await?
-				}
+		// A category chosen in the review stands in for the payee's rule.
+		let mut env = optional::<Envelope>(v, "envelopeId")?;
+		if let Some(k) = env {
+			if !a.on_budget {
+				return Err(invalid("An off-budget account cannot use envelopes"));
+			}
+			if !known.envelopes.contains(&k) {
+				self.ensure_envelope(e.id, k).await?;
+				known.envelopes.insert(k);
+			}
+		}
+		if let Some(name) = payee_name(v) {
+			input.payee_id = match known.payees.get(name) {
+				Some(p) => Some(*p),
+				None => self.named(e.id, name).await?.map(|p| p.id),
+			};
+		}
+		if let Some(p) = input.payee_id {
+			known
+				.payees
+				.extend(payee_name(v).map(|name| (name.to_owned(), p)));
+			if env.is_none() && a.on_budget && n < 0 {
+				env = match known.rules.get(&p) {
+					Some(env) => *env,
+					None => {
+						let env = self.matching(e.id, p).await?;
+						if let Some(k) = env {
+							self.ensure_envelope(e.id, k).await?
+						}
+						known.rules.insert(p, env);
+						env
+					}
+				};
 			}
 		}
 		Ok((input, env))
@@ -219,8 +273,10 @@ impl Register {
 		let rows = v["rows"]
 			.as_array()
 			.ok_or_else(|| invalid("rows required"))?;
-		if rows.len() > 1000 {
-			return Err(invalid("An import accepts at most 1000 rows"));
+		if rows.len() > MAX_ROWS {
+			return Err(invalid(format!(
+				"An import accepts at most {MAX_ROWS} rows"
+			)));
 		}
 		// The row shape requires a description, as the earlier protocol did.
 		if let Some(i) = rows.iter().position(|r| !r["description"].is_string()) {
@@ -257,6 +313,9 @@ impl Register {
 		let mut errors = vec![];
 		let mut headers = Vec::new();
 		let mut lines = Vec::new();
+		let mut known = Known::default();
+		// Which submitted row each header came from.
+		let mut places = HashMap::new();
 		for (i, (row, key)) in rows.iter().zip(ids).enumerate() {
 			let key = match key {
 				Ok(k) => k,
@@ -268,7 +327,7 @@ impl Register {
 			if existing.contains(&key) {
 				continue;
 			}
-			let (mut input, env) = match self.candidate(&a, row).await {
+			let (mut input, env) = match self.candidate(&a, row, &mut known).await {
 				Ok(candidate) => candidate,
 				Err(err) if err.status.is_client_error() => {
 					self.missing_rates.extend(fx::missing_day(&err));
@@ -278,25 +337,26 @@ impl Register {
 				Err(err) => return Err(err),
 			};
 			if input.payee_id.is_none()
-				&& let Some(name) = row["payeeName"]
-					.as_str()
-					.map(str::trim)
-					.filter(|s| !s.is_empty())
+				&& let Some(name) = payee_name(row)
 			{
-				input.payee_id = Some(self.create_payee(a.entity_id, name).await?.id);
+				let payee = self.create_payee(a.entity_id, name).await?.id;
+				known.payees.insert(name.to_owned(), payee);
+				input.payee_id = Some(payee);
 			}
 			input.external_id = Some(key.clone());
 			let row = input.into_row();
 			lines.push(simple_line(&row, env).into_row());
 			existing.insert(key);
+			places.insert(row.id, i);
 			headers.push(row);
 		}
 		// The unique index on account and identifier has the final word, so
 		// two writers can never store one identifier twice; a row it turns
 		// away counts as a duplicate instead of failing the import.
 		let stored = self.insert_new(&headers).await?;
-		let inserted = stored.len();
-		for row in headers.iter().filter(|t| stored.contains(&t.id)) {
+		headers.retain(|t| stored.contains(&t.id));
+		let count = headers.len();
+		for row in &headers {
 			self.delta(a.id, row.amount_minor);
 			let c = Change::row(row);
 			if !self.changes.contains(&c) {
@@ -307,8 +367,16 @@ impl Register {
 		if !lines.is_empty() {
 			openbudget_db::insert_many_fast(&self.tx, lines).await?;
 		}
-		Ok(
-			json!({"insertedCount":inserted,"skippedDuplicateCount":rows.len()-inserted-errors.len(),"errors":errors}),
-		)
+		let inserted = headers
+			.iter()
+			.zip(self.views(&headers).await?)
+			.map(|(t, view)| json!({"row": places[&t.id], "transaction": view}))
+			.collect::<Vec<_>>();
+		Ok(json!({
+			"insertedCount": count,
+			"skippedDuplicateCount": rows.len() - count - errors.len(),
+			"errors": errors,
+			"inserted": inserted,
+		}))
 	}
 }

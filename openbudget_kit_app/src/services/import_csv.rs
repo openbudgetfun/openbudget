@@ -9,15 +9,21 @@ use openbudget_money::Currency;
 use openbudget_money::parse_money_input;
 use openbudget_api::ImportRow;
 
-pub(crate) const MAX_ROWS: usize = 1_000;
-/// The largest CSV file the import reads.
-pub(crate) const MAX_CSV_BYTES: u32 = 1_048_576;
+/// The most rows one import takes: more than two years of a busy account.
+pub(crate) const MAX_ROWS: usize = 10_000;
+/// The largest CSV file the import reads. Every native file picker hands the
+/// app at most this much, so the limit is the same on every device. It leaves
+/// each of [`MAX_ROWS`] rows about 400 bytes, several times what banks write.
+pub(crate) const MAX_CSV_BYTES: u32 = 4 * 1024 * 1024;
 const MAX_SAFE_MINOR: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Preview {
 	pub rows: Vec<PreviewRow>,
 	pub errors: Vec<String>,
+	/// Whether the file has more than [`MAX_ROWS`] rows. Reading stops there,
+	/// so a huge file costs no more than one at the limit.
+	pub over_limit: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -420,6 +426,7 @@ pub(crate) fn parse_with(
 	let mut preview = Preview {
 		rows: Vec::new(),
 		errors: Vec::new(),
+		over_limit: false,
 	};
 	let mut records = Records::new(csv).peekable();
 	let Some((line, header)) = records.next() else {
@@ -448,7 +455,11 @@ pub(crate) fn parse_with(
 			.push("Paste at least one transaction below the header.".into());
 	}
 	let amount_format = AmountFormat::new(currency);
-	for (line, record) in records {
+	for (index, (line, record)) in records.enumerate() {
+		if index == MAX_ROWS {
+			preview.over_limit = true;
+			break;
+		}
 		match record.and_then(|fields| header.row(line, &fields, &amount_format, order)) {
 			Ok(row) => preview.rows.push(row),
 			Err(reason) => preview.errors.push(format!("Row {line}: {reason}")),
@@ -629,6 +640,44 @@ mod tests {
 
 	fn preview(csv: &str, currency: &str) -> Preview {
 		parse(csv, currency_for_code(currency).unwrap())
+	}
+
+	/// Two years of a busy account, as its bank would export them.
+	#[test]
+	fn reads_a_two_year_statement_and_stops_at_the_row_limit() {
+		let first = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
+		let statement = |rows: usize| {
+			let mut csv = String::from("Date,Description,Amount,Balance\n");
+			for row in 0..rows {
+				let date = first + chrono::Days::new((row * 730 / rows) as u64);
+				csv.push_str(&format!(
+					"{date},CARD PAYMENT SHOP {row},-{}.25,100.00\n",
+					row % 90 + 1
+				));
+			}
+			csv
+		};
+		let csv = statement(5_000);
+		assert!(csv.len() < MAX_CSV_BYTES as usize);
+		let parsed = preview(&csv, "GBP");
+		assert!(parsed.errors.is_empty() && !parsed.over_limit);
+		assert_eq!(parsed.rows.len(), 5_000);
+		assert_eq!(parsed.rows[4_999].line, 5_001);
+		assert_eq!(
+			(parsed.rows[4_999].date - parsed.rows[0].date).num_days(),
+			729
+		);
+
+		let full = preview(&statement(MAX_ROWS), "GBP");
+		assert_eq!((full.rows.len(), full.over_limit), (MAX_ROWS, false));
+		let over = preview(&statement(MAX_ROWS + 1), "GBP");
+		assert_eq!((over.rows.len(), over.over_limit), (MAX_ROWS, true));
+		// Rows that cannot be read count too, so junk is bounded as well.
+		let junk = preview(
+			&format!("Date,Description,Amount\n{}", "x\n".repeat(MAX_ROWS * 3)),
+			"GBP",
+		);
+		assert_eq!((junk.errors.len(), junk.over_limit), (MAX_ROWS, true));
 	}
 
 	#[test]

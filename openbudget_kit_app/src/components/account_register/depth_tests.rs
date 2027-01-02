@@ -386,11 +386,10 @@ async fn import_review_files_a_payee_under_its_rule() {
 			)
 			.await;
 			assert_eq!(
-				requests_for(&requests, "/transactionRule/findMatchingEnvelope"),
-				[json!({"entityId":"budget","payeeId":"market"})]
+				requests_for(&requests, "/transaction/reviewImport"),
+				[json!({"accountId":"bank","payeeIds":["market"],
+					"rows":[{"date":"2026-12-02T00:00:00.000Z","amountMinor":-600}]})]
 			);
-			// With a rule, the last-used category is not asked for.
-			assert!(requests_for(&requests, "/payee/lastUsedEnvelopeId").is_empty());
 			RULE.set(None);
 		})
 		.await;

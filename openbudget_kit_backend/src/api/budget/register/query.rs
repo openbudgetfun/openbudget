@@ -21,6 +21,14 @@ fn cursor(s: &str) -> Result<(Day, Tid)> {
 	Ok((d, parse_id(key, "transactionId").map_err(|_| bad())?))
 }
 
+/// The first and last day a movement of one amount may be on to look like
+/// the same movement as one on `d`.
+pub(super) fn near(d: Day) -> Result<(Day, Day)> {
+	d.checked_sub_days(Days::new(3))
+		.zip(d.checked_add_days(Days::new(3)))
+		.ok_or_else(|| invalid("Invalid date"))
+}
+
 /// What a page of rows shows beside the rows themselves.
 #[derive(Default)]
 struct Relations {
@@ -222,12 +230,7 @@ impl Register {
 			let a = self.bank(id(v, "accountId")?).await?;
 			let d = day(v, "date")?;
 			let n = number(v, "amountMinor")?;
-			let start = d
-				.checked_sub_days(Days::new(3))
-				.ok_or_else(|| invalid("Invalid date"))?;
-			let end = d
-				.checked_add_days(Days::new(3))
-				.ok_or_else(|| invalid("Invalid date"))?;
+			let (start, end) = near(d)?;
 			let rows = Transaction::query()
 				.filter(|t| {
 					t.account_id.eq(a.id)
