@@ -288,6 +288,8 @@ async fn accounting_searches_use_the_2026_conversation_book_on_a_future_host() {
 
 async fn tax_tools_deliver_sourced_results(fixture_id: &str, start_year: i64) {
 	let harness = harness().await;
+	// The brief resolves the current tax year before the tools read the requested year.
+	crate::api::guide::clock::pin(&harness.state, Some(accounting_scenario_date()));
 	let fixture = harness.fixtures[fixture_id].clone();
 	let entity = harness.entity_for(fixture_id).await;
 	let steps = ["get_tax_report", "get_tax_summary"]

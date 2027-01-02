@@ -307,6 +307,12 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 
 			// Each row is one sentence: amount, how often, when, and where the
 			// money stands. Paused ones say so instead of a date.
+			let payday = later(20);
+			let salary_status = if month_number(payday) == month_number(today()) {
+				format!("arrives {}", day(payday))
+			} else {
+				"income".to_owned()
+			};
 			let rows = [
 				format!(
 					"Phone, {} monthly, next {}, in 3 days, needs £15.00",
@@ -324,9 +330,9 @@ async fn each_schedule_says_when_it_lands_and_whether_its_category_has_the_money
 					full_day(later(12))
 				),
 				format!(
-					"Salary, {} monthly, next {}, in 20 days, income",
+					"Salary, {} monthly, next {}, in 20 days, {salary_status}",
 					spoken(240_000, "GBP"),
-					full_day(later(20))
+					full_day(payday)
 				),
 				format!("Gym, {} monthly, paused", spoken(-3_000, "GBP")),
 			];
