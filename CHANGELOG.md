@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.5.0) (2027-01-02)
+
+Grouped release for `openbudget`.
+
+### Features
+
+- **Decide what is worth telling people.** The server now works out when a bill or a fine is coming up, an envelope went over, transactions wait to be sorted, a bank connection stopped, someone was invited or joined, or it is time for a weekly review. Each person has a switch for each kind, and nobody is told the same thing twice. Nothing is shown or sent yet: the settings and the inbox come next.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #665](https://github.com/openbudgetfun/openbudget/pull/665)
+
+### Refactoring
+
+- **Draw checkboxes with Skribble 0.6.** `leptoskit_skribble` is now 0.6.0 and `skribble_core` 0.3.0, which draw a small tick clear of the edge. The app drops its own copy of that tick and keeps its own edge colours, so a ticked box looks as it did but for a slightly steadier, slightly smaller tick.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #661](https://github.com/openbudgetfun/openbudget/pull/661)
+
+### Testing
+
+- **Ask the outside-app eval which item is meant.** The eval now also changes the only payment that fits, changes "the latest" of many, and asks for a new amount on "my savings goal" when there are two. The first two have to be done without a question, the third has to be asked about.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #655](https://github.com/openbudgetfun/openbudget/pull/655)
+
+### Maintenance
+
+- **Keep recurring and Money Guide tests stable across calendar changes.** The recurring test now checks the salary label for the month it lands in. Company tax replays use the fixture’s 2026 date so a later host year cannot prevent the guide from reading the requested reports. The coral colour keeps the same RGB value with an unambiguous Rust literal.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #675](https://github.com/openbudgetfun/openbudget/pull/675)
+- **Declare the Apple push key references.** `monosecret.toml` has an isolated `push` profile naming the three 1Password references for LeptosKit Cloud's Apple push key. Nothing reads it yet: OpenBudget does not send push notifications.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #662](https://github.com/openbudgetfun/openbudget/pull/662)
+- **Say why a signed iPhone build failed.** The `ios-store` workflow now names the reason a signed build failed instead of only saying that it did. It prints recognised errors made of an allow-listed set of words, masks everything else, and still never prints or uploads the raw build log. The iOS store tests now run in CI.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #663](https://github.com/openbudgetfun/openbudget/pull/663)
+- **Run the iOS store tests on a Mac.** The iOS store tests now run with the older Bash that macOS ships, and the report of a failed signed build keeps a few more of Xcode's own words.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #664](https://github.com/openbudgetfun/openbudget/pull/664)
+- **Let the recovery rehearsal expect the first look at each budget.** The rehearsal starts the app on restored data, and the app's hourly job may note which categories are over budget before the rows are counted. The check now accepts those notes, for budgets that are not archived and for this month, and still refuses anything else.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #666](https://github.com/openbudgetfun/openbudget/pull/666)
+
+### Continuous integration
+
+- **Sign the Windows downloads.** With the repository variable `WINDOWS_DOWNLOAD_SIGNING_ENABLED` set to `true`, a release signs the Windows app, its installer and uninstaller, and the `openbudget` command for both kinds of Windows computer with Microsoft Artifact Signing. GitHub signs in to Azure without a stored password. If signing fails, the release gets no files rather than unsigned ones. It is off until the Azure account exists: see `docs/store/desktop-signing.md`.
+  _Owner:_ [@ifiokjr](https://github.com/ifiokjr) · _Review:_ [PR #656](https://github.com/openbudgetfun/openbudget/pull/656)
+
 ## [1.4.0](https://github.com/openbudgetfun/openbudget/releases/tag/v1.4.0) (2026-12-30)
 
 Grouped release for `openbudget`.
