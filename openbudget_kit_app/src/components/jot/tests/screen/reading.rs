@@ -527,11 +527,11 @@ async fn a_statement_pdf_from_the_door_goes_to_the_import_review() {
 			);
 			tester.tap(&button("Review and add to Everyday")).unwrap();
 			appeared(&mut tester, &button("Import 2")).await;
-			let checked = requests_for(&requests, "/transaction/findDuplicates");
-			assert_eq!(checked.len(), 2);
+			let checked = requests_for(&requests, "/transaction/reviewImport");
+			assert_eq!(checked.len(), 1);
 			assert_eq!(checked[0]["accountId"], "everyday");
-			assert_eq!(checked[0]["amountMinor"], -2380);
-			assert_eq!(checked[1]["amountMinor"], 284000);
+			assert_eq!(checked[0]["rows"][0]["amountMinor"], -2380);
+			assert_eq!(checked[0]["rows"][1]["amountMinor"], 284000);
 			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
 
 			// The generic import sheet lets the user change the target.
@@ -550,7 +550,7 @@ async fn a_statement_pdf_from_the_door_goes_to_the_import_review() {
 			tester.tap(&button("Review import")).unwrap();
 			appeared(&mut tester, &button("Import 0")).await;
 			assert_eq!(
-				requests_for(&requests, "/transaction/findDuplicates"),
+				requests_for(&requests, "/transaction/reviewImport"),
 				checked
 			);
 			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
@@ -566,10 +566,10 @@ async fn a_statement_pdf_from_the_door_goes_to_the_import_review() {
 				.unwrap();
 			tester.tap(&button("Review import")).unwrap();
 			appeared(&mut tester, &button("Import 2")).await;
-			let checked = requests_for(&requests, "/transaction/findDuplicates");
-			assert_eq!(checked.len(), 4);
-			assert_eq!(checked[3]["accountId"], "dollars");
-			assert_eq!(checked[3]["amountMinor"], -90000);
+			let checked = requests_for(&requests, "/transaction/reviewImport");
+			assert_eq!(checked.len(), 2);
+			assert_eq!(checked[1]["accountId"], "dollars");
+			assert_eq!(checked[1]["rows"][1]["amountMinor"], -90000);
 			assert!(requests_for(&requests, "/transaction/importRows").is_empty());
 		})
 		.await;

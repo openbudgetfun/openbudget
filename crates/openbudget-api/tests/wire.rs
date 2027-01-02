@@ -799,6 +799,8 @@ async fn transaction_import_leaves_missing_ids_for_server_deduplication() {
 	assert_eq!(result.inserted_count, 1);
 	assert_eq!(result.skipped_duplicate_count, 1);
 	assert_eq!(result.errors, ["2: Period locked"]);
+	// A server from before it named them leaves the inserted rows out.
+	assert!(result.inserted.is_empty());
 
 	let (headers, body) = capture.await.unwrap();
 	assert!(headers.starts_with("POST /api/transaction/importRows "));
@@ -818,6 +820,43 @@ async fn transaction_import_leaves_missing_ids_for_server_deduplication() {
 	);
 }
 
+#[tokio::test]
+async fn a_review_sends_only_dates_and_amounts_and_reads_both_answers() {
+	let date = "2026-01-15T00:00:00.000Z";
+	let rows = [
+		ImportRow::new(date.into(), -420, "Coffee".into(), Some("source-1".into())),
+		ImportRow::new(date.into(), 900, "Refund".into(), None),
+	];
+	let (url, capture) = server(200, r#"{"duplicates":[1],"categories":{"shop":"food"}}"#).await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let review = client
+		.review_import("token", "bank", &rows, &["shop".into()])
+		.await
+		.unwrap();
+	assert_eq!(review.duplicates, [1]);
+	assert_eq!(review.categories["shop"], "food");
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/transaction/reviewImport "));
+	assert_eq!(
+		body,
+		json!({"accountId":"bank","payeeIds":["shop"],"rows":[
+			{"date":date,"amountMinor":-420},
+			{"date":date,"amountMinor":900},
+		]})
+	);
+}
+
+#[tokio::test]
+async fn deleting_many_sends_their_ids_and_reads_the_count() {
+	let (url, capture) = server(200, "2").await;
+	let client = Client::new(Environment::Dev, Some(&url)).unwrap();
+	let ids = ["one".to_owned(), "two".to_owned()];
+	assert_eq!(client.delete_transactions("token", &ids).await.unwrap(), 2);
+	let (headers, body) = capture.await.unwrap();
+	assert!(headers.starts_with("POST /api/transaction/deleteMany "));
+	assert_eq!(body, json!({"transactionIds":["one","two"]}));
+}
+
 #[test]
 fn an_import_row_carries_the_reviewed_payee_and_bank_text() {
 	let mut row = ImportRow::new(
@@ -828,12 +867,15 @@ fn an_import_row_carries_the_reviewed_payee_and_bank_text() {
 	);
 	row.payee_name = Some("Corner Fresh".into());
 	row.memo = Some("Bank description: CORNER FRESH 0442".into());
+	row.envelope_id = Some("food".into());
+	row.occurrence = Some(1);
 	assert_eq!(
 		serde_json::to_value(&row).unwrap(),
 		json!({
 			"date":"2026-03-03T00:00:00.000Z","amountMinor":-4618,
 			"description":"Corner Fresh","payeeName":"Corner Fresh",
-			"memo":"Bank description: CORNER FRESH 0442","externalId":"ref-1"
+			"memo":"Bank description: CORNER FRESH 0442","externalId":"ref-1",
+			"envelopeId":"food","occurrence":1
 		})
 	);
 }

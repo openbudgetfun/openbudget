@@ -17,7 +17,7 @@ async fn a_repeated_file_derives_the_same_ids_and_inserts_nothing_new() {
 		]),
 	);
 	assert_eq!(
-		f.tx("importRows", v.clone()).await,
+		f.import_counts(v.clone()).await,
 		json!({"insertedCount":5,"skippedDuplicateCount":0,"errors":[]})
 	);
 	f.balance(a, 50).await;
@@ -39,7 +39,7 @@ async fn a_repeated_file_derives_the_same_ids_and_inserts_nothing_new() {
 			.any(|t| t.external_id.as_deref() == Some("bank-1") && t.amount_minor == -1250)
 	);
 	assert_eq!(
-		f.tx("importRows", v).await,
+		f.import_counts(v).await,
 		json!({"insertedCount":0,"skippedDuplicateCount":5,"errors":[]})
 	);
 	assert_eq!(f.rows(a).await.len(), 5);
@@ -75,7 +75,7 @@ async fn scopes_ids_per_account_and_inserts_a_repeated_batch_id_once() {
 		]),
 	);
 	assert_eq!(
-		f.tx("importRows", v).await,
+		f.import_counts(v).await,
 		json!({"insertedCount":1,"skippedDuplicateCount":1,"errors":[]})
 	);
 	assert!(f.rows(a).await.iter().any(|t| t.description == "First"));
@@ -100,13 +100,10 @@ async fn an_existing_duplicate_skips_payload_validation() {
 	f.events();
 	let future = f.today_plus(5).await;
 	assert_eq!(
-		f.tx(
-			"importRows",
-			import(
-				a,
-				json!([{"externalId":"bank-9","amountMinor":0,"date":future,"description":""}])
-			)
-		)
+		f.import_counts(import(
+			a,
+			json!([{"externalId":"bank-9","amountMinor":0,"date":future,"description":""}])
+		))
 		.await,
 		json!({"insertedCount":0,"skippedDuplicateCount":1,"errors":[]})
 	);
@@ -222,7 +219,7 @@ async fn checks_authentication_and_ownership_for_an_empty_batch() {
 	let a = f.a;
 	let v = import(a, json!([]));
 	assert_eq!(
-		f.tx("importRows", v.clone()).await,
+		f.import_counts(v.clone()).await,
 		json!({"insertedCount":0,"skippedDuplicateCount":0,"errors":[]})
 	);
 	anonymous(T, &["importRows"]).await;

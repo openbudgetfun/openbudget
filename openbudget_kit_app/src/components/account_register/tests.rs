@@ -36,6 +36,10 @@ thread_local! {
 	static RULE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 	/// The category Corner Fresh was last used with.
 	static LAST_USED: std::cell::Cell<&'static str> = const { std::cell::Cell::new("food") };
+	/// How many more imports succeed before the server fails; all by default.
+	static IMPORTS_LEFT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+	/// An imported transaction that cannot be deleted; none by default.
+	static LOCKED: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
 	/// Whether both accounts are in pounds, with long names, so the overview
 	/// adds them up.
 	static ALL_IN_POUNDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -48,6 +52,8 @@ thread_local! {
 
 #[path = "depth_tests.rs"]
 mod depth;
+#[path = "import_tests.rs"]
+mod import;
 
 fn account(id: &str, name: &str, currency: &str) -> Value {
 	json!({
@@ -227,12 +233,18 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					long["transaction"]["memo"] =
 						json!("This long memo must always end before the spent column begins.");
 					let mut items = vec![row("first", "Corner Fresh", -400), long];
-					items.extend(imported.iter().cloned());
+					items.extend(imported.iter().take(50).cloned());
 					json!({"items":items,"nextCursor":null})
 				}
+				"/transaction/importRows" if IMPORTS_LEFT.get() == Some(0) => {
+					status = "500 Internal Server Error";
+					Value::Null
+				}
 				"/transaction/importRows" => {
+					IMPORTS_LEFT.set(IMPORTS_LEFT.get().map(|left| left - 1));
 					let rows = body["rows"].as_array().unwrap();
-					for input in rows {
+					let mut inserted = Vec::new();
+					for (place, input) in rows.iter().enumerate() {
 						creates += 1;
 						let mut saved = row(
 							&format!("created-{creates}"),
@@ -245,11 +257,14 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 							.get("externalId")
 							.cloned()
 							.unwrap_or(json!("csv:derived"));
-						saved["lines"] = json!([]);
+						saved["lines"] = json!([{
+							"amountMinor":input["amountMinor"],"envelopeId":input.get("envelopeId")
+						}]);
+						inserted.push(json!({"row":place,"transaction":saved}));
 						imported.push(saved);
 					}
 					json!({"insertedCount":rows.len(),
-						"skippedDuplicateCount":0,"errors":[]})
+						"skippedDuplicateCount":0,"errors":[],"inserted":inserted})
 				}
 				"/transaction/get" => row("first", "Corner Fresh", -400),
 				"/document/listForTransaction" | "/document/listForAccount" => {
@@ -323,7 +338,29 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 						updated
 					}
 				}
+				"/transaction/delete"
+					if LOCKED
+						.get()
+						.is_some_and(|locked| body["transactionId"] == json!(locked)) =>
+				{
+					status = "400 Bad Request";
+					Value::Null
+				}
 				"/transaction/delete" => Value::Null,
+				"/transaction/deleteMany"
+					if LOCKED.get().is_some_and(|locked| {
+						body["transactionIds"]
+							.as_array()
+							.unwrap()
+							.contains(&json!(locked))
+					}) =>
+				{
+					status = "400 Bad Request";
+					Value::Null
+				}
+				"/transaction/deleteMany" => {
+					json!(body["transactionIds"].as_array().unwrap().len())
+				}
 				"/transaction/setStatus" => json!(body["transactionIds"].as_array().unwrap().len()),
 				"/transaction/setFlag" => json!(body["transactionIds"].as_array().unwrap().len()),
 				"/transactionRule/findMatchingEnvelope" => {
@@ -339,6 +376,28 @@ async fn fixture(reject_first_create: bool) -> (session::Session, Requests) {
 					json!({"clearedBalanceMinor": 10_000, "differenceMinor":
 					body["statementBalanceMinor"].as_i64().unwrap() - 10_000,
 					"reconciledCount": if body["statementBalanceMinor"] == json!(10_000) { 2 } else { 0 }})
+				}
+				"/transaction/reviewImport" => {
+					// The account has one movement of -£4.00, and every payee
+					// files under its rule or was last filed under one.
+					let duplicates: Vec<_> = body["rows"]
+						.as_array()
+						.unwrap()
+						.iter()
+						.enumerate()
+						.filter(|(_, row)| row["amountMinor"] == json!(-400))
+						.map(|(place, _)| place)
+						.collect();
+					let categories: serde_json::Map<_, _> = body["payeeIds"]
+						.as_array()
+						.unwrap()
+						.iter()
+						.map(|id| {
+							let category = RULE.get().unwrap_or(LAST_USED.get());
+							(id.as_str().unwrap().to_owned(), json!(category))
+						})
+						.collect();
+					json!({"duplicates":duplicates,"categories":categories})
 				}
 				"/transaction/findDuplicates" => {
 					if body["amountMinor"] == json!(-400) {
@@ -1080,27 +1139,19 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				.unwrap();
 			tap(&mut tester, "Import 2");
 			appeared(&mut tester, &button("Remove these 2 transactions")).await;
-			// One batch keeps each row's import marker; the chosen category
-			// then lands on each new movement by its exact ID.
+			// One batch keeps each row's import marker and carries the chosen
+			// category with it.
 			assert!(requests_for(&requests, "/transaction/create").is_empty());
 			let batches = requests_for(&requests, "/transaction/importRows");
 			assert_eq!(batches.len(), 1);
 			assert_eq!(batches[0]["accountId"], "bank");
-			assert_eq!(batches[0]["rows"].as_array().unwrap().len(), 2);
-			let categorised = requests_for(&requests, "/transaction/update");
-			assert_eq!(categorised.len(), 2);
-			for (update, (id, minor)) in categorised
-				.iter()
-				.zip([("created-1", -700), ("created-2", -800)])
-			{
-				assert_eq!(update["transactionId"], id);
-				assert_eq!(
-					update["input"]["lines"],
-					json!([
-						{"amountMinor":minor,"envelopeId":"food"}
-					])
-				);
-			}
+			let rows = batches[0]["rows"].as_array().unwrap();
+			assert_eq!(rows.len(), 2);
+			assert!(
+				rows.iter().all(|row| row["envelopeId"] == "food"),
+				"{rows:?}"
+			);
+			assert!(requests_for(&requests, "/transaction/update").is_empty());
 			tap(&mut tester, "Done");
 			appeared(&mut tester, &Finder::text("2 selected")).await;
 			tap(&mut tester, "Recategorise");
@@ -1113,7 +1164,7 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 				"Recategorised 1 of 2 transactions, £7.00, to Transport. Could not change 1.",
 			)
 			.await;
-			let updates = requests_for(&requests, "/transaction/update")[2..].to_vec();
+			let updates = requests_for(&requests, "/transaction/update");
 			assert_eq!(updates.len(), 2);
 			for (update, (id, minor)) in updates
 				.iter()
@@ -1130,9 +1181,9 @@ async fn import_can_set_one_payees_category_and_bulk_change_the_posted_rows() {
 			tap(&mut tester, "Undo");
 			notice(&mut tester, "Restored categories for 1 of 1 transactions.").await;
 			let writes = requests_for(&requests, "/transaction/update");
-			assert_eq!(writes.len(), 5);
-			assert_eq!(writes[4]["transactionId"], "created-1");
-			assert_eq!(writes[4]["input"]["lines"][0]["envelopeId"], "food");
+			assert_eq!(writes.len(), 3);
+			assert_eq!(writes[2]["transactionId"], "created-1");
+			assert_eq!(writes[2]["input"]["lines"][0]["envelopeId"], "food");
 		})
 		.await;
 }
@@ -1157,7 +1208,7 @@ async fn import_skips_duplicate_and_deselected_rows_then_removes_only_its_create
 		}]})]);
 		tap(&mut tester, "Remove these 1 transactions");
 		appeared(&mut tester, &button("Done")).await;
-		assert_eq!(requests_for(&requests, "/transaction/delete"), [json!({"transactionId":"created-1"})]);
+		assert_eq!(requests_for(&requests, "/transaction/deleteMany"), [json!({"transactionIds":["created-1"]})]);
 	}).await;
 }
 

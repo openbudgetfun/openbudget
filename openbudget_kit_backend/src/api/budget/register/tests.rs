@@ -227,6 +227,24 @@ impl Fixture {
 	async fn tx(&self, m: &str, v: Value) -> Value {
 		self.ok(T, m, v).await
 	}
+	/// Imports and answers the counts and errors, after checking that every
+	/// inserted row says which transaction it became.
+	async fn import_counts(&self, v: Value) -> Value {
+		let rows = v["rows"].as_array().unwrap().clone();
+		let mut result = self.tx("importRows", v).await;
+		let inserted = result.as_object_mut().unwrap().remove("inserted").unwrap();
+		let inserted = inserted.as_array().unwrap();
+		assert_eq!(json!(inserted.len()), result["insertedCount"]);
+		for one in inserted {
+			let row = &rows[one["row"].as_u64().unwrap() as usize];
+			assert_eq!(
+				one["transaction"]["transaction"]["amountMinor"],
+				row["amountMinor"]
+			);
+			assert_eq!(one["transaction"], self.get(tid(&one["transaction"])).await);
+		}
+		result
+	}
 	async fn bad(&self, m: &str, v: Value) {
 		self.err(T, m, v, BAD).await
 	}
@@ -476,6 +494,7 @@ fn coded(n: i64, env: Id<Envelope>) -> Value {
 }
 mod payee;
 mod reconcile;
+mod review;
 mod sorting;
 mod transaction_import;
 mod transaction_service;
@@ -648,6 +667,17 @@ async fn binary_transfer_and_import_responses_decode_as_client_types() {
 	let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
 	let result: openbudget_api::ImportResult = decode_body(&parts.headers, &bytes).unwrap();
 	assert_eq!(result.inserted_count, 1);
+	assert_eq!(result.inserted[0].row, 0);
+	assert_eq!(result.inserted[0].transaction.transaction.amount_minor, 200);
+	let args = json!({"accountId":f.a,"rows":[row(200)],"payeeIds":[]});
+	let response = dispatch(&f.state, f.user, T, "reviewImport", WireFormat::Lkw, &args)
+		.await
+		.unwrap()
+		.unwrap();
+	let (parts, body) = response.into_parts();
+	let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+	let review: openbudget_api::ImportReview = decode_body(&parts.headers, &bytes).unwrap();
+	assert_eq!(review.duplicates, [0]);
 	f.balance(f.a, -500).await;
 }
 
@@ -804,6 +834,7 @@ async fn viewer_can_read_but_cannot_change_register_data() {
 			"setFlag",
 			json!({"transactionIds":[tid(&t)],"flag":"red"}),
 		),
+		(T, "deleteMany", json!({"transactionIds":[tid(&t)]})),
 		(T, "importRows", import(f.a, json!([]))),
 		(T, "reconcile", rec(f.a, 0, false)),
 	] {

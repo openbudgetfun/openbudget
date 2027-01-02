@@ -129,6 +129,8 @@ async fn every_endpoint_method_rejects_an_anonymous_session() {
 			"updateTransfer",
 			"reconcile",
 			"findDuplicates",
+			"reviewImport",
+			"deleteMany",
 			"importRows",
 		],
 	)
@@ -154,15 +156,24 @@ async fn every_endpoint_method_rejects_another_user_s_data() {
 			json!({"transactionIds":[t],"status":"cleared"}),
 		),
 		("setFlag", json!({"transactionIds":[t],"flag":"blue"})),
+		("deleteMany", json!({"transactionIds":[t]})),
 		("createTransfer", movement(a, b, 100)),
 		("updateTransfer", change(&p, movement(a, b, 100))),
 		("reconcile", rec(a, 0, false)),
 		("findDuplicates", entry(a, 100)),
+		(
+			"reviewImport",
+			json!({"accountId":a,"rows":[row(100)],"payeeIds":[]}),
+		),
 		("importRows", import(a, json!([]))),
 	] {
 		assert_eq!(
 			f.call_as(u, T, m, v).await.unwrap_err().code,
-			if m.starts_with("set") { GONE } else { DENIED }
+			if m.starts_with("set") || m == "deleteMany" {
+				GONE
+			} else {
+				DENIED
+			}
 		);
 	}
 	f.check().await;

@@ -244,12 +244,25 @@ async fn two_writers_outside_the_register_store_one_identifier_once() {
 		json!([with(row(-100), json!({"externalId":"bank-1"})), with(row(-300), json!({"externalId":"bank-2"}))]),
 	);
 	assert_eq!(
-		f.tx("importRows", v).await,
+		f.import_counts(v).await,
 		json!({"insertedCount":1,"skippedDuplicateCount":1,"errors":[]})
 	);
 	assert_eq!(f.rows(a).await.len(), 2);
 	f.balance(a, -400).await;
 	f.check().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "run by recovery/rehearse.py on disposable PostgreSQL"]
+async fn a_statement_review_answers_as_the_one_row_lookups_do() {
+	let db = database().await;
+	for _ in 0..2 {
+		// A second budget beside the first changes nothing for either.
+		let f = Fixture::in_db(db.clone()).await;
+		super::review::duplicates_match(&f).await;
+		let f = Fixture::in_db(db.clone()).await;
+		super::review::categories_match(&f).await;
+	}
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

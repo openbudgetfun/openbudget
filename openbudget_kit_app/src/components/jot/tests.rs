@@ -1387,6 +1387,9 @@ mod screen {
 						}
 						"/transaction/list" => ("200 OK", json!({"items":[],"nextCursor":null})),
 						"/transaction/findDuplicates" => ("200 OK", json!([])),
+						"/transaction/reviewImport" => {
+							("200 OK", json!({"duplicates":[],"categories":{}}))
+						}
 						"/transaction/create" => {
 							let input = &body["input"];
 							capture

@@ -5,6 +5,7 @@ pub(in crate::api) mod feed;
 mod fx;
 mod parties;
 mod query;
+mod review;
 mod sorting;
 pub(crate) use sorting::arrived_unsorted;
 mod statements;
@@ -317,11 +318,12 @@ impl Register {
 		let db = &state.db;
 		let input = v.get("input").unwrap_or(v);
 		let mut ids = vec![];
-		let bulk = matches!(m, "setStatus" | "bulkSetStatus" | "setFlag");
+		let bulk = matches!(m, "setStatus" | "bulkSetStatus" | "setFlag" | "deleteMany");
 		let read = matches!(
 			m,
 			"get"
 				| "list" | "findDuplicates"
+				| "reviewImport"
 				| "findMatchingEnvelope"
 				| "lastUsedEnvelopeId"
 				| "suggest" | "stats"
@@ -474,8 +476,10 @@ impl Register {
 			"sorting" => self.sorting(m, v).await,
 			_ => match m {
 				"list" | "get" | "findDuplicates" => self.query(m, v).await,
+				"reviewImport" => self.review_import(v).await,
 				"create" | "update" => self.write(m, v).await,
 				"delete" => self.delete(id(v, "transactionId")?).await,
+				"deleteMany" => self.delete_many(v).await,
 				"createTransfer" | "updateTransfer" => self.transfer(m, v).await,
 				"reconcile" => self.reconcile(v).await,
 				"importRows" => self.import(v).await,
@@ -514,12 +518,14 @@ pub(super) async fn dispatch(
 			"transaction",
 			"create"
 				| "update" | "delete"
+				| "deleteMany"
 				| "list" | "get"
 				| "createTransfer"
 				| "updateTransfer"
 				| "setFlag" | "setStatus"
 				| "bulkSetStatus"
 				| "findDuplicates"
+				| "reviewImport"
 				| "importRows"
 				| "reconcile"
 		) | (

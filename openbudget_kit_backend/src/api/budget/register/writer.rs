@@ -501,6 +501,15 @@ impl Register {
 		}
 		Ok(Value::Null)
 	}
+	/// Deletes every listed transaction or none of them, each as `delete`
+	/// does, and answers how many went.
+	pub(super) async fn delete_many(&mut self, v: &Value) -> Result<Value> {
+		let ids = bulk_ids(v)?;
+		for k in &ids {
+			self.delete(*k).await?;
+		}
+		Ok(json!(ids.len()))
+	}
 	pub(super) async fn bulk(&mut self, m: &str, v: &Value) -> Result<Value> {
 		let status = match m {
 			"bulkSetStatus" if v["status"].is_null() => "cleared".into(),

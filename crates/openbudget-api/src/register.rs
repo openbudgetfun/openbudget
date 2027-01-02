@@ -1,5 +1,7 @@
 //! Account and transaction register wire contracts.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -238,6 +240,15 @@ pub struct ImportRow {
 	pub memo: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub external_id: Option<String>,
+	/// The category chosen for the row, in place of its payee's rule.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub envelope_id: Option<String>,
+	/// How many rows before this one in the whole statement have its day,
+	/// amount and description. A statement sent in several batches says so
+	/// where an earlier batch may hold them; otherwise the server counts
+	/// within the batch.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	pub occurrence: Option<usize>,
 }
 
 impl ImportRow {
@@ -254,9 +265,14 @@ impl ImportRow {
 			payee_name: None,
 			memo: None,
 			external_id,
+			envelope_id: None,
+			occurrence: None,
 		}
 	}
 }
+
+/// The most rows, or payees, one import or review batch may hold.
+pub const MAX_IMPORT_ROWS: usize = 1_000;
 
 /// The API returns aggregate counts and errors indexed into the submitted batch.
 #[derive(Debug, Deserialize)]
@@ -265,6 +281,25 @@ pub struct ImportResult {
 	pub inserted_count: usize,
 	pub skipped_duplicate_count: usize,
 	pub errors: Vec<String>,
+	/// What each inserted row became.
+	#[serde(default)]
+	pub inserted: Vec<ImportedRow>,
+}
+
+/// A transaction an import added, and the place of its row in the batch.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ImportedRow {
+	pub row: usize,
+	pub transaction: TransactionView,
+}
+
+/// What is already known about a batch of statement rows.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct ImportReview {
+	/// The places of the rows that look like movements the account has.
+	pub duplicates: Vec<usize>,
+	/// Each payee's category: its enabled rule's, or the last one used.
+	pub categories: HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -443,6 +478,29 @@ impl Client {
 		.await
 	}
 
+	/// Checks up to [`MAX_IMPORT_ROWS`] rows against the account at once, as
+	/// [`Client::find_duplicates`] does for one, and finds the category each
+	/// of `payee_ids` files under. Only each row's date and amount is sent.
+	pub async fn review_import(
+		&self,
+		token: &str,
+		account_id: &str,
+		rows: &[ImportRow],
+		payee_ids: &[String],
+	) -> Result<ImportReview, Error> {
+		let rows: Vec<_> = rows
+			.iter()
+			.map(|row| serde_json::json!({"date": row.date, "amountMinor": row.amount_minor}))
+			.collect();
+		self.call(
+			"transaction",
+			"reviewImport",
+			&serde_json::json!({"accountId": account_id, "rows": rows, "payeeIds": payee_ids}),
+			Some(token),
+		)
+		.await
+	}
+
 	pub async fn list_accounts(&self, token: &str, entity_id: &str) -> Result<Vec<Account>, Error> {
 		self.call(
 			"account",
@@ -586,6 +644,22 @@ impl Client {
 			"transaction",
 			"delete",
 			&serde_json::json!({"transactionId": transaction_id}),
+			Some(token),
+		)
+		.await
+	}
+
+	/// Deletes up to 200 transactions, or none of them if any cannot be, and
+	/// returns how many went.
+	pub async fn delete_transactions(
+		&self,
+		token: &str,
+		transaction_ids: &[String],
+	) -> Result<usize, Error> {
+		self.call(
+			"transaction",
+			"deleteMany",
+			&serde_json::json!({"transactionIds": transaction_ids}),
 			Some(token),
 		)
 		.await

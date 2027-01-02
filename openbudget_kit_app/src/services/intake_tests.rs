@@ -231,12 +231,12 @@ fn files_over_the_limit_name_the_limit() {
 		sentence(&receipt),
 		"This file is 12.1 MB. Receipts can be up to 12 MB."
 	);
-	let csv = recognise(&unread("Year.csv", 2_400_000));
+	let csv = recognise(&unread("Decade.csv", 9_650_000));
 	assert_eq!(
 		sentence(&csv),
-		"This file is 2.3 MB. Bank CSV files can be up to 1 MB."
+		"This file is 9.3 MB. Bank CSV files can be up to 4 MB."
 	);
-	// A CSV over 1 MB that was still read (it is under the read limit) is
+	// A CSV over the limit that was still read (it is under the read limit) is
 	// judged by its contents first, then refused for its size.
 	let mut big = STATEMENT.to_owned();
 	while big.len() as u64 <= CSV_LIMIT {
